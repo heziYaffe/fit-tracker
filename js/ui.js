@@ -698,7 +698,7 @@
     if (s.changeAbs != null && s.unit === '%') bit += (s.changeAbs > 0 ? '+' : '') + (Math.round(s.changeAbs * 10) / 10) + '%';
     else if (s.change != null) bit += (s.change > 0 ? '+' : '') + Math.round(s.change * 100) + '%';
     else bit += (s.changeAbs > 0 ? '+' : '') + String(Math.round(s.changeAbs * 10) / 10);
-    return '<span class="trend-delta ' + cls + '">' + bit + '</span>';
+    return '<span class="trend-delta ' + cls + '" dir="ltr">' + bit + '</span>';
   }
 
   function formatTrendValue(s) {
@@ -774,7 +774,9 @@
     const sleepP = snap.sleepPerformance;
     const strain = snap.strain;
     const zone = E.recoveryZone ? E.recoveryZone(rec) : null;
-    const hasSleep = sleepP != null;
+    // v51: no sleep score (manual/demo data, or Whoop still scoring) → show the hours
+    const sleepHrs = snap.sleepHours != null && Number.isFinite(Number(snap.sleepHours)) ? Number(snap.sleepHours) : null;
+    const hasSleep = sleepP != null || sleepHrs != null;
     const hasRec = rec != null;
     const hasStrain = strain != null;
 
@@ -795,9 +797,9 @@
     const rings = '<div class="home-rings" aria-label="מדדי היום">' +
       scoreRing({
         compact: true, label: 'שינה', action: 'open-whoop-ring', kind: 'sleep',
-        empty: !hasSleep, pct: hasSleep ? Number(sleepP) / 100 : 0,
-        value: hasSleep ? esc(fmtPct(sleepP)) : '—',
-        color: ringColorFor('sleep', sleepP, !hasSleep)
+        empty: !hasSleep, pct: sleepP != null ? Number(sleepP) / 100 : (sleepHrs != null ? Math.min(1, sleepHrs / 8) : 0),
+        value: sleepP != null ? esc(fmtPct(sleepP)) : (sleepHrs != null ? esc(E.formatHoursClock ? E.formatHoursClock(sleepHrs) : String(Math.round(sleepHrs * 10) / 10)) : '—'),
+        color: sleepP != null ? ringColorFor('sleep', sleepP, false) : ringColorFor('sleep', sleepHrs != null ? Math.min(100, sleepHrs / 8 * 100) : null, !hasSleep)
       }) +
       scoreRing({
         compact: true, label: 'התאוששות', action: 'open-whoop-ring', kind: 'recovery',
@@ -887,6 +889,13 @@
     return rounded + (unit ? '\u00a0' + unit : '');
   }
 
+  // "85.7 %" / "64 ms" in the RTL page flip to "% 85.7"; isolate them as LTR.
+  // Hebrew units ("שע'", "גרם") read fine as they are.
+  function widgetNumHtml(kind, n, unit, prefix) {
+    const t = (prefix || '') + formatWidgetNumber(kind, n, unit);
+    return unit && !/[\u0590-\u05FF]/.test(unit) ? '<span dir="ltr" class="num-ltr">' + esc(t) + '</span>' : esc(t);
+  }
+
   function detailValueStyle(kind, stats, s) {
     if (!stats || stats.current == null) return '';
     var color = '';
@@ -917,8 +926,8 @@
     const good = stats.upIsGood == null || stats.delta === 0 ? null : ((up && stats.upIsGood) || (down && stats.upIsGood === false));
     const cls = good == null ? 'neutral' : (good ? 'up' : 'down');
     const arrow = up ? '▲' : (down ? '▼' : '–');
-    const num = (stats.delta > 0 ? '+' : '') + formatWidgetNumber(stats.kind, stats.delta, stats.unit);
-    return '<span class="stock-delta ' + cls + '">' + arrow + ' ' + esc(num) + ' מול ממוצע 7 הימים הקודמים</span>';
+    const num = widgetNumHtml(stats.kind, stats.delta, stats.unit, stats.delta > 0 ? '+' : '');
+    return '<span class="stock-delta ' + cls + '">' + arrow + ' ' + num + ' מול ממוצע 7 הימים הקודמים</span>';
   }
 
   function renderMetricInfoSheet() {
@@ -947,8 +956,8 @@
     const peakLabel = stats.upIsGood === false ? 'הנמוך' : 'שיא';
     const avgLine = (stats.avg7 == null && stats.peak == null)
       ? ''
-      : ('<p class="stock-stat">ממוצע 7 ימים ' + esc(formatWidgetNumber(kind, stats.avg7, stats.unit)) +
-        (stats.peak == null ? '' : (', ' + peakLabel + ' ' + esc(formatWidgetNumber(kind, stats.peak, stats.unit)))) + '</p>');
+      : ('<p class="stock-stat">ממוצע 7 ימים ' + widgetNumHtml(kind, stats.avg7, stats.unit) +
+        (stats.peak == null ? '' : (', ' + peakLabel + ' ' + widgetNumHtml(kind, stats.peak, stats.unit))) + '</p>');
     const info = E.metricInfo ? E.metricInfo(kind === 'sleepHours' ? 'sleep' : kind) : null;
     const rows = renderMetricRows(kind, s, infoDay);
     return '<div class="sheet stock-sheet" role="dialog" aria-label="' + esc(stats.title || 'מדד') + '"><div class="sheet-handle"></div>' +
@@ -957,7 +966,7 @@
       '</h2>' +
       '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
       '<p class="kicker">' + esc(E.formatDayLong ? E.formatDayLong(infoDay) : infoDay) + '</p>' +
-      '<div class="stock-hero"><div class="stock-value"' + detailValueStyle(kind, stats, s) + '>' + esc(formatWidgetNumber(kind, stats.current, stats.unit)) + '</div>' +
+      '<div class="stock-hero"><div class="stock-value"' + detailValueStyle(kind, stats, s) + '>' + widgetNumHtml(kind, stats.current, stats.unit) + '</div>' +
       stockDeltaHtml(stats) + '</div>' +
       '<div class="chips widget-range">' + chips + '</div>' +
       '<div id="widget-chart"></div>' +
@@ -1984,7 +1993,7 @@
       '<div class="weekly-mini">' +
       '<span>' + stats.workouts + ' אימונים</span>' +
       '<span>' + prN + ' שיאים</span>' +
-      '<span>נפח ' + esc(changeShort(stats.volumeChange)) + '</span>' +
+      '<span>נפח ' + ltr(changeShort(stats.volumeChange)) + '</span>' +
       '</div>' +
       '<p class="linkish">לצפייה ולשיתוף</p>' +
       '</button>';
@@ -2025,7 +2034,7 @@
       '<div class="summary-grid">' +
       '<div class="card stat-tile"><div class="kicker">אימונים</div><div class="big">' + stats.workouts + '</div></div>' +
       '<div class="card stat-tile"><div class="kicker">שיאים</div><div class="big">' + (stats.prs || []).length + '</div></div>' +
-      '<div class="card stat-tile"><div class="kicker">נפח מול שבוע קודם</div><div class="big">' + esc(changeShort(stats.volumeChange)) + '</div></div>' +
+      '<div class="card stat-tile"><div class="kicker">נפח מול שבוע קודם</div><div class="big">' + ltr(changeShort(stats.volumeChange)) + '</div></div>' +
       '<div class="card stat-tile"><div class="kicker">רצף</div><div class="big">' + ltr(String(stats.streak || 0)) + '</div></div>' +
       '</div>' +
       '<section class="card"><h2>תזונה ושינה</h2>' +
@@ -5500,7 +5509,9 @@
         return;
       }
       const num = Number(val);
-      if (!Number.isFinite(num) || num < 0) return;
+      // v51: an empty/invalid/zero required target is rejected and the field
+      // shows the saved value again (before, '' saved a protein target of 0)
+      if (val === '' || !Number.isFinite(num) || num < 0 || (key === 'dailyProteinTarget' && num <= 0)) { render(); return; }
       const patch = {};
       patch[key] = key === 'restTargetSec' ? Math.max(15, Math.min(600, Math.round(num))) : num;
       Store.updateSettings(patch);

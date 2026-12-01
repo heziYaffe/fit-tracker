@@ -9,7 +9,7 @@
   const CONSISTENCY_DAYS = 14;
   const INSTALL_DISMISS_KEY = 'hazi-fit-install-dismissed';
   const THEME_KEY = 'hazi-fit-theme';
-  const APP_VERSION = '50';
+  const APP_VERSION = '51';
 
   const WORKOUT_TYPES = [
     { id: 'chest', label: 'חזה' },
@@ -265,7 +265,7 @@
     waterVessel: 'cup',
     waterVesselMl: WATER_CUP_ML,
     restTargetSec: REST_DEFAULT_SEC,
-    displayName: 'Hazi',
+    displayName: '',
     recoveryTint: true,
     seenMilestones: [],
     notifications: Object.assign({}, DEFAULT_NOTIFICATIONS)

@@ -82,7 +82,7 @@
     { id: 'oliveoil', name: 'שמן זית', al: ['שמן זית', 'שמן', 'שמן קנולה'], k: 884, p: 0, c: 0, f: 100, u: { n: 'כף', p: 'כפות', g: 13 }, units: { tbsp: 13, tsp: 4.5 }, b: 10, mn: 5, mx: 25, st: 5, roles: ['fat'], tags: [], src: 'USDA' },
     { id: 'avocado', name: 'אבוקדו', al: ['אבוקדו'], k: 160, p: 2, c: 8.5, f: 14.7, u: { n: 'אבוקדו', p: 'אבוקדו', g: 150 }, units: { tbsp: 15 }, b: 75, mn: 50, mx: 150, st: 25, roles: ['fat'], tags: [], src: 'USDA' },
     { id: 'peanutbutter', name: 'חמאת בוטנים', al: ['חמאת בוטנים'], k: 588, p: 25, c: 20, f: 50, u: { n: 'כף', p: 'כפות', g: 16 }, units: { tbsp: 16, tsp: 5 }, b: 16, mn: 16, mx: 32, st: 16, roles: ['nut'], tags: [], src: 'USDA' },
-    { id: 'almonds', name: 'שקדים', al: ['שקדים', 'שקד', 'אגוזים', 'אגוזי מלך', 'קשיו', 'פיסטוק', 'אגוזי לוז', 'מיקס אגוזים'], k: 600, p: 20, c: 20, f: 52, units: { handful: 28 }, b: 28, mn: 14, mx: 42, st: 7, roles: ['nut'], tags: [], src: 'USDA' },
+    { id: 'almonds', name: 'שקדים', al: ['שקדים', 'שקד', 'אגוזים', 'אגוזי מלך', 'קשיו', 'פיסטוק', 'אגוזי לוז', 'מיקס אגוזים'], k: 600, p: 20, c: 20, f: 52, units: { handful: 28 }, pc: 1.2, b: 28, mn: 14, mx: 42, st: 7, roles: ['nut'], tags: [], src: 'USDA' },
     // vegetables
     { id: 'salad', name: 'סלט ירקות', al: ['סלט', 'סלט ירקות', 'סלט ישראלי', 'ירקות', 'סלט קצוץ'], k: 20, p: 0.8, c: 4, f: 0.2, units: { bowl: 250 }, b: 200, mn: 100, mx: 400, st: 50, roles: ['veg'], tags: [], src: 'USDA' },
     { id: 'cucumber', name: 'מלפפון', al: ['מלפפון', 'מלפפונים'], k: 15, p: 0.7, c: 3.6, f: 0.1, u: { n: 'מלפפון', p: 'מלפפונים', g: 100 }, b: 200, mn: 100, mx: 300, st: 100, roles: ['veg'], tags: [], src: 'USDA' },
@@ -95,8 +95,8 @@
     { id: 'apple', name: 'תפוח', al: ['תפוח', 'תפוחים', 'תפוח עץ'], k: 52, p: 0.3, c: 13.8, f: 0.2, u: { n: 'תפוח', p: 'תפוחים', g: 180 }, b: 180, mn: 180, mx: 360, st: 180, roles: ['fruit'], tags: [], src: 'USDA' },
     { id: 'orange', name: 'תפוז', al: ['תפוז', 'תפוזים', 'קלמנטינה', 'קלמנטינות', 'מנדרינה', 'אשכולית'], k: 47, p: 0.9, c: 11.8, f: 0.1, u: { n: 'יחידה', p: 'יחידות', g: 130 }, b: 130, mn: 130, mx: 260, st: 130, roles: ['fruit'], tags: [], src: 'USDA' },
     { id: 'dates', name: 'תמר', al: ['תמר', 'תמרים', 'מג׳הול'], k: 277, p: 1.8, c: 75, f: 0.2, u: { n: 'תמר', p: 'תמרים', g: 24 }, b: 48, mn: 24, mx: 96, st: 24, roles: ['fruit'], tags: [], src: 'USDA' },
-    { id: 'grapes', name: 'ענבים', al: ['ענבים', 'ענב'], k: 69, p: 0.7, c: 18, f: 0.2, units: { cup: 150, bowl: 250 }, b: 150, mn: 100, mx: 300, st: 50, roles: ['fruit'], tags: [], src: 'USDA' },
-    { id: 'strawberries', name: 'תותים', al: ['תותים', 'תות', 'פירות יער', 'אוכמניות'], k: 32, p: 0.7, c: 7.7, f: 0.3, units: { cup: 150, bowl: 250 }, b: 150, mn: 100, mx: 300, st: 50, roles: ['fruit'], tags: [], src: 'USDA' },
+    { id: 'grapes', name: 'ענבים', al: ['ענבים', 'ענב'], k: 69, p: 0.7, c: 18, f: 0.2, units: { cup: 150, bowl: 250 }, pc: 5, b: 150, mn: 100, mx: 300, st: 50, roles: ['fruit'], tags: [], src: 'USDA' },
+    { id: 'strawberries', name: 'תותים', al: ['תותים', 'תות', 'פירות יער', 'אוכמניות'], k: 32, p: 0.7, c: 7.7, f: 0.3, units: { cup: 150, bowl: 250 }, pc: 12, b: 150, mn: 100, mx: 300, st: 50, roles: ['fruit'], tags: [], src: 'USDA' },
     { id: 'watermelon', name: 'אבטיח', al: ['אבטיח', 'מלון'], k: 30, p: 0.6, c: 7.6, f: 0.2, units: { slice: 280, cup: 150 }, b: 280, mn: 150, mx: 500, st: 50, roles: [], tags: [], src: 'USDA' },
     // misc
     { id: 'pizza', name: 'פיצה', al: ['פיצה', 'משולש פיצה', 'משולשי פיצה'], k: 266, p: 11.4, c: 33, f: 10, u: { n: 'משולש', p: 'משולשים', g: 107 }, units: { slice: 107 }, b: 214, mn: 107, mx: 428, st: 107, roles: [], tags: ['dairy', 'gluten'], src: 'USDA' },
@@ -258,6 +258,8 @@
       const words = piece.trim().split(' ').filter(Boolean);
       let cur = [];
       words.forEach(function (w, i) {
+        // "אורז ו2 ביצים": norm() spaces the digit off, leaving a lone ו
+        if (i > 0 && w === 'ו' && cur.length && words[i + 1] && /^\d/.test(words[i + 1])) { out.push(cur.join(' ')); cur = []; return; }
         if (i > 0 && w.length > 1 && w[0] === 'ו' && w !== 'וחצי' && cur.length) {
           const rest = w.slice(1);
           const tail = [rest].concat(words.slice(i + 1)).join(' ');
@@ -323,7 +325,13 @@
     if (unit === 'g' || unit === 'ml') grams = qty || food.b;
     else if (unit === 'kg' || unit === 'l') grams = (qty || 1) * 1000;
     else if (unit) grams = (qty == null ? 1 : qty) * (unitGrams(food, unit) || food.b);
-    else if (qty != null) {
+    else if (qty != null && qty < 20 && food.units && food.units.container && food.u && /^כ[פף]/.test(food.u.n)) {
+      // "חצי קוטג׳" / "2 קוטג׳" count containers, not spoons
+      grams = qty * food.units.container;
+    } else if (qty != null && qty < 20 && !food.u && food.pc) {
+      // "10 שקדים" / "8 תותים": pieces
+      grams = qty * food.pc;
+    } else if (qty != null) {
       if (food.u) grams = qty >= 20 && qty > food.u.g * 4 ? qty : qty * food.u.g;
       else grams = qty >= 20 ? qty : qty * food.b;
     } else grams = food.u && food.b < food.u.g ? food.u.g : (food.u ? food.u.g * Math.max(1, Math.round(food.b / food.u.g)) : food.b);

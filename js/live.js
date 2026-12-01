@@ -1071,11 +1071,18 @@
     stopRest();
     const payload = toWorkout();
     if (!payload) return null;
+    // v51: one line per exercise — a later record set in the same workout
+    // supersedes an earlier one (60×8 then 65×8 → just 65×8, both record types)
     const prs = [];
     session.exercises.forEach(function (ex) {
+      let last = null;
+      const types = [];
       ex.sets.forEach(function (s) {
-        if (s.pr) prs.push({ name: ex.name, weight: s.weight, reps: s.reps, secs: s.secs || 0, types: s.prTypes });
+        if (!s.pr) return;
+        last = s;
+        (s.prTypes || []).forEach(function (t) { if (types.indexOf(t) < 0) types.push(t); });
       });
+      if (last) prs.push({ name: ex.name, weight: last.weight, reps: last.reps, secs: last.secs || 0, types: types.length ? types : last.prTypes });
     });
     const volume = payload.exercises.reduce(function (sum, ex) {
       return sum + E().setVolume(ex, Store().getState(), session.date);

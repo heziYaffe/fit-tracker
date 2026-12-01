@@ -580,7 +580,7 @@ button.btn.tiny, .stepper button {
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field > span, label.field { font-size: var(--fs-sm); color: var(--text-muted); font-weight: 650; }
-input[type="text"], input[type="number"], input[type="date"], input[type="time"], textarea {
+input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="search"], input[type="email"], input[type="password"], input[type="tel"], textarea {
   width: 100%;
   background: var(--bg-input);
   border: 1px solid var(--line-strong);
@@ -656,6 +656,8 @@ input[type="date"], input[type="time"] { color-scheme: inherit; }
 .chart-wrap { overflow: hidden; position: relative; }
 .chart-svg { width: 100%; height: auto; display: block; }
 .chart-label { fill: var(--text-dim); font-size: 9px; font-family: var(--font); }
+/* SVG text anchors assume LTR; in the RTL page "end" flipped the y-axis labels off the chart */
+.chart-svg { direction: ltr; }
 .chart-grid { stroke: var(--line); stroke-width: 1; }
 .chart-target { stroke: var(--protein); stroke-width: 1.25; stroke-dasharray: 4 3; }
 .chart-axis { fill: var(--text-dim); font-size: 9px; font-family: var(--font); }
