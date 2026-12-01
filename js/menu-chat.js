@@ -168,7 +168,84 @@
 
   // ---------- the saved menu ----------
   function savedMenu() { return (S().listMenus() || []).find(function (m) { return m.name === MENU_NAME; }) || null; }
-  function currentMeals() { const m = savedMenu(); return m && m.meals && m.meals.length ? m.meals : null; }
+  function currentMeals() { const m = savedMenu(); return m && m.meals && m.meals.length ? normalizeSlots(m.meals) : null; }
+
+  // ---------- fixed meal (slot) names ----------
+  // v50: meal names are the app's slots, never the model's free text.
+  const SLOTS = ['בוקר', 'ביניים בוקר', 'צהריים', 'ביניים אחה״צ', 'לפני אימון', 'אחרי אימון', 'ערב', 'לפני השינה'];
+  const DAY_ORDER = ['בוקר', 'ביניים בוקר', 'צהריים', 'ביניים אחה״צ', 'ערב', 'לפני השינה'];
+  function minutes(time) {
+    const m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(time || ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+  function slotByTime(min) {
+    if (min == null) return null;
+    if (min < 10 * 60 + 30) return 'בוקר';
+    if (min < 12 * 60) return 'ביניים בוקר';
+    if (min < 15 * 60) return 'צהריים';
+    if (min < 18 * 60 + 30) return 'ביניים אחה״צ';
+    if (min < 22 * 60) return 'ערב';
+    return 'לפני השינה';
+  }
+  // One meal's slot from its name (typos included) and time; null = unknown.
+  function slotName(name, time) {
+    const n = String(name || '').replace(/["'`׳״.,:\-–()]/g, ' ').replace(/\bארוחת\b|ארוחת /g, ' ').replace(/\s+/g, ' ').trim();
+    const min = minutes(time);
+    if (SLOTS.indexOf(String(name || '').trim()) >= 0) return String(name).trim();
+    if (/אימון/.test(n)) return /אחרי|אחר |לאחר/.test(n) ? 'אחרי אימון' : 'לפני אימון';
+    if (/שינה|לילה/.test(n)) return 'לפני השינה';
+    const snack = /בי+נ?י+ם|נשנוש|חטיף|ביניים/.test(n);
+    const morning = /ב[ו]?ק[ו]?ר/.test(n);
+    const aft = /אחה|אחר הצ|אחרי הצ/.test(n);
+    const noon = /צה?רי?י?ם|צהרים/.test(n) && !aft;
+    const eve = /ערב/.test(n);
+    if (snack) {
+      if (morning) return 'ביניים בוקר';
+      if (aft || noon) return 'ביניים אחה״צ';
+      if (min != null) return min < 12 * 60 + 30 ? 'ביניים בוקר' : (min >= 21 * 60 ? 'לפני השינה' : 'ביניים אחה״צ');
+      return null;
+    }
+    if (aft) return 'ביניים אחה״צ';
+    if (morning) return 'בוקר';
+    if (noon) return 'צהריים';
+    if (eve) return 'ערב';
+    return slotByTime(min);
+  }
+  // Every meal gets a slot name, unique in the day; unknowns by position.
+  function normalizeSlots(meals) {
+    if (!Array.isArray(meals)) return meals;
+    const used = {};
+    const names = meals.map(function (m) { return slotName(m && m.name, m && m.time); });
+    const out = meals.map(function (m, i) {
+      let n = names[i];
+      if (n && used[n]) { const t = slotByTime(minutes(m && m.time)); n = t && !used[t] ? t : null; }
+      if (!n) {
+        let prev = -1;
+        for (let j = i - 1; j >= 0 && prev < 0; j--) { const k = DAY_ORDER.indexOf(names[j] || ''); if (k >= 0) prev = k; }
+        n = DAY_ORDER.slice(prev + 1).find(function (x) { return !used[x]; }) || DAY_ORDER.find(function (x) { return !used[x]; }) || null;
+      }
+      if (!n) { let k = 2; n = 'ארוחה ' + (i + 1); while (used[n]) n = 'ארוחה ' + (i + 1) + '.' + (k++); }
+      names[i] = n;
+      used[n] = true;
+      return m && m.name === n ? m : Object.assign({}, m, { name: n });
+    });
+    return out.every(function (m, i) { return m === meals[i]; }) ? meals : out;
+  }
+  function byName(list, name) { return (list || []).find(function (m) { return m && m.name === name; }) || null; }
+  // what a person sees as "the meal changed": foods, grams or time
+  function sameContent(a, b) { return !!(a && b && (a.time || '') === (b.time || '') && sameFoods(a.foods, b.foods)); }
+  // names whose content differs between two menus (+ removed ones)
+  function diffNames(before, after) {
+    const names = [], removed = [];
+    (after || []).forEach(function (m) { if (!sameContent(m, byName(before, m.name))) names.push(m.name); });
+    (before || []).forEach(function (m) { if (!byName(after, m.name)) removed.push(m.name); });
+    return { names: names, removed: removed };
+  }
+  function byTime(list) {
+    return list.map(function (m, i) { return { m: m, i: i, t: minutes(m.time) }; })
+      .sort(function (a, b) { return a.t == null || b.t == null ? a.i - b.i : (a.t - b.t) || (a.i - b.i); })
+      .map(function (x) { return x.m; });
+  }
   function eatenAny(day) { return !!(day && (day.meals || []).some(function (m) { return m.status === 'eaten'; })); }
 
   // One menu for the whole week; today follows unless a meal is already eaten.
@@ -318,25 +395,34 @@
       const t = targets(state);
       const actual = currentMeals();
       const cur = opts && opts.fresh ? null : actual;
-      const locked = {};
+      // fixed slot names; meals are matched by slot, not by position
+      const spec = normalizeSlots(r.meals.filter(Boolean));
+      const locked = {}, lockSrc = {};
       if (cur && action === 'edit') {
-        r.meals.forEach(function (m, i) { const c = cur[i]; if (c && m && m.name === c.name && sameFoods(m.foods, c.foods)) locked[i] = true; });
+        spec.forEach(function (m, i) { const c = byName(cur, m.name); if (c && sameFoods(m.foods, c.foods)) { locked[i] = true; lockSrc[i] = c; } });
       }
       const fit = Object.assign({}, pre, { protein: t.protein, calories: t.calories, carbs: t.carbs, fat: t.fat });
-      const menu = F().menuFromSpec({ meals: r.meals }, fit, { locked: locked });
+      const menu = F().menuFromSpec({ meals: spec }, fit, { locked: locked });
       if (!menu) throw new Error('ה-AI החזיר תפריט שלא הצלחתי לקרוא.');
-      const next = menu.meals.map(function (m) {
-        if (m.locked && cur && cur[m.src]) return clone(cur[m.src]);
+      const next = normalizeSlots(menu.meals.map(function (m) {
+        if (m.locked && lockSrc[m.src]) {
+          // same foods/grams: keep the meal, take the model's (re)worded title
+          const keep = clone(lockSrc[m.src]);
+          if (m.dish) { keep.dish = m.dish; keep.prep = m.prep || ''; }
+          return keep;
+        }
         return { name: m.name, time: m.time, dish: m.dish, prep: m.prep || '', foods: m.foods };
-      });
+      }));
       const before = actual ? clone(actual) : null;
-      const idx = [];
-      next.forEach(function (m, i) { if (!before || !sameMeal(m, before[i])) idx.push(i); });
-      if (before) for (let i = next.length; i < before.length; i++) idx.push(i);
-      if (idx.length) {
+      const d = diffNames(before, next);
+      // same foods/grams/times (only a title reworded) → save quietly, no badge/undo entry
+      if (!d.names.length && !d.removed.length && before && !sameList(before, next)) writeMeals(next);
+      if (d.names.length || d.removed.length) {
         if (!chat.hasBase) { chat.base = before; chat.hasBase = true; }
         const saved = writeMeals(next);
-        const ch = { id: uid(), msg: msg.id, before: before, after: clone(saved.meals), idx: idx, undone: false };
+        const after = clone(saved.meals);
+        const idx = d.names.map(function (n) { return after.findIndex(function (m) { return m.name === n; }); }).filter(function (i) { return i >= 0; });
+        const ch = { id: uid(), msg: msg.id, before: before, after: after, names: d.names, removed: d.removed, idx: idx, undone: false };
         chat.changes.push(ch);
         msg.change = ch.id;
         msg.today = saved.today;
@@ -372,9 +458,11 @@
     const menu = F().buildMenu(Object.assign({}, prefs(state, ''), { protein: t.protein, calories: t.calories, carbs: t.carbs, fat: t.fat, meals: cur ? cur.length : 4 }));
     const before = cur ? clone(cur) : null;
     if (!chat.hasBase) { chat.base = before; chat.hasBase = true; }
-    const saved = writeMeals(menu.meals);
+    const saved = writeMeals(normalizeSlots(menu.meals));
     const msg = { id: uid(), role: 'model', text: 'בניתי תפריט בסיסי לפי הכללים, בלי AI.', action: 'build', at: now() };
-    const ch = { id: uid(), msg: msg.id, before: before, after: clone(saved.meals), idx: saved.meals.map(function (m, i) { return i; }), undone: false };
+    const after = clone(saved.meals);
+    const d = diffNames(before, after);
+    const ch = { id: uid(), msg: msg.id, before: before, after: after, names: d.names, removed: d.removed, idx: d.names.map(function (n) { return after.findIndex(function (m) { return m.name === n; }); }), undone: false };
     chat.changes.push(ch);
     msg.change = ch.id;
     msg.today = saved.today;
@@ -390,6 +478,7 @@
     const ch = chat.changes.find(function (c) { return c.id === id; });
     if (!ch || ch.undone) return { ok: false };
     const cur = currentMeals();
+    if (ch.names && ch.before && cur) return undoByName(ch, cur);
     const whole = !ch.before || !cur || ch.before.length !== ch.after.length || cur.length !== ch.after.length;
     if (whole) {
       if (!sameList(cur, ch.after)) return { ok: false, conflict: true };
@@ -406,6 +495,31 @@
     });
     if (!done) return { ok: false, conflict: true };
     writeMeals(next);
+    ch.undone = true;
+    ch.partial = skipped > 0;
+    persist();
+    notify();
+    return { ok: true, partial: skipped > 0 };
+  }
+  // v50: per-slot undo; a slot changed again later is left alone (partial)
+  function undoByName(ch, cur) {
+    let next = clone(cur);
+    let done = 0, skipped = 0;
+    ch.names.forEach(function (n) {
+      const i = next.findIndex(function (m) { return m.name === n; });
+      const a = byName(ch.after, n), b = byName(ch.before, n);
+      if (i < 0 || !sameContent(next[i], a)) { skipped++; return; }
+      if (b) next[i] = clone(b); else next.splice(i, 1);
+      done++;
+    });
+    (ch.removed || []).forEach(function (n) {
+      if (byName(next, n)) { skipped++; return; }
+      next.push(clone(byName(ch.before, n)));
+      done++;
+    });
+    if (!done) return { ok: false, conflict: true };
+    next = byTime(next);
+    writeMeals(next.length ? next : null);
     ch.undone = true;
     ch.partial = skipped > 0;
     persist();
@@ -458,15 +572,23 @@
     const cur = currentMeals();
     const out = {};
     if (!cur) return out;
-    if (chat.hasBase) cur.forEach(function (m, i) { if (!chat.base || !sameMeal(m, chat.base[i])) out[i] = 'touched'; });
-    const live = chat.changes.filter(function (c) { return !c.undone; });
-    const last = live[live.length - 1];
-    if (last) last.idx.forEach(function (i) { if (cur[i] && last.after && last.after[i] && sameMeal(cur[i], last.after[i])) out[i] = 'fresh'; });
+    // side stripe: this slot differs from the menu before the chat
+    const base = chat.base ? normalizeSlots(chat.base) : null;
+    if (chat.hasBase) cur.forEach(function (m, i) { if (!sameContent(m, byName(base, m.name))) out[i] = 'touched'; });
+    // «עודכן»: only the latest reply, and only if it changed the menu
+    const msgs = chat.messages.filter(function (m) { return m.role === 'model' && !m.error; });
+    const lastMsg = msgs[msgs.length - 1];
+    const last = lastMsg && lastMsg.change ? chat.changes.find(function (c) { return c.id === lastMsg.change && !c.undone; }) : null;
+    if (last) {
+      const names = last.names || (last.idx || []).map(function (i) { return last.after && last.after[i] && last.after[i].name; });
+      cur.forEach(function (m, i) { if (names.indexOf(m.name) >= 0 && sameContent(m, byName(last.after, m.name))) out[i] = 'fresh'; });
+    }
     return out;
   }
   function change(id) { load(); return chat.changes.find(function (c) { return c.id === id; }) || null; }
   function changedNames(ch) {
     if (!ch) return [];
+    if (ch.names) return ch.names.concat(ch.removed || []);
     const src = ch.after || [];
     return ch.idx.map(function (i) { return (src[i] && src[i].name) || (ch.before && ch.before[i] && ch.before[i].name) || ''; }).filter(Boolean);
   }
@@ -492,7 +614,7 @@
     send: send, retry: retry, applyBasic: applyBasic,
     undoChange: undoChange, undoAll: undoAll, canUndoAll: canUndoAll, undoMemory: undoMemory,
     highlights: highlights, change: change, changedNames: changedNames, chips: chips,
-    currentMeals: currentMeals, savedMenu: savedMenu, sameMeal: sameMeal, requestBody: function (text, fresh) { load(); return requestBody(S().getState(), text, fresh); },
+    currentMeals: currentMeals, SLOTS: SLOTS, slotName: slotName, normalizeSlots: normalizeSlots, diffNames: diffNames, savedMenu: savedMenu, sameMeal: sameMeal, requestBody: function (text, fresh) { load(); return requestBody(S().getState(), text, fresh); },
     onChange: function (fn) { listeners.push(fn); }, onStream: function (fn) { streamListeners.push(fn); }, reset: reset
   };
 })(typeof window !== 'undefined' ? window : globalThis);

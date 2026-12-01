@@ -246,7 +246,9 @@ img { max-width: 100%; }
 .main {
   padding: calc(16px + var(--safe-t)) 16px calc(var(--tabbar-h) + var(--safe-b) + 18px);
   min-height: 100dvh;
-  animation: page-enter 0.32s ease both;
+  /* v50: "backwards", not "both": a transform left on .main after the
+     animation makes it the containing block of the fixed chat sheet */
+  animation: page-enter 0.32s ease backwards;
 }
 @keyframes page-enter {
   from { opacity: 0; transform: translateY(8px); }
@@ -1507,6 +1509,14 @@ details.live-type .chips { margin-top: 8px; }
   margin-bottom: 8px;
 }
 .meal-totals { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* v50: title line (name · time · badge) and a compact macro line, no wrapping */
+.meal-head { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; }
+.meal-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.meal-title strong { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.meal-time { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; flex: none; }
+.meal-title .mc-badge { flex: none; margin-inline-start: auto; }
+.meal-head .meal-totals { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.78rem; }
+.meal-head .meal-totals b { font-weight: 600; color: var(--text); }
 .meal-foods { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .meal-food {
   display: flex;
@@ -2542,7 +2552,7 @@ body.kb-open .mc-chips { display: none; }
 .mc-stat em { font-style: normal; color: var(--text-muted); font-size: 0.68rem; }
 .mc-stat.off b { color: var(--warning); }
 .mc-menu .meal-head { margin-bottom: 6px; }
-.mc-menu .meal-head > div:first-child { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.mc-menu .meal-head > div:first-child { display: flex; align-items: baseline; gap: 6px; flex-wrap: nowrap; }
 .mc-menu .meal-head .kicker { margin: 0; }
 .mc-menu .meal-totals { font-size: 0.72rem; }
 .mc-menu .meal-dish { padding: 8px 11px; }

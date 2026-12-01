@@ -430,6 +430,16 @@
     return bits.join(compact ? ' · ' : ' · ');
   }
 
+  // one short line: "53 חל׳ · 779 קק״ל · 85 פחמ׳ · 23 שומן"
+  function mealMacroLine(t) {
+    if (!t) return '';
+    const r = Math.round;
+    const bits = ['<b>' + r(t.protein) + '</b> חל׳', '<b>' + r(t.calories) + '</b> קק״ל'];
+    if (t.hasCarbs) bits.push(r(t.carbs) + ' פחמ׳');
+    if (t.hasFat) bits.push(r(t.fat) + ' שומן');
+    return bits.join(' · ');
+  }
+
   function daysChips(selected, action) {
     return '<div class="chips">' + DAY_LABELS.map(function (d) {
       const on = (selected || []).map(Number).indexOf(d.id) >= 0;
@@ -1372,6 +1382,35 @@
     return changed;
   }
 
+  // leaving the memory editor: no pending save, no focus, chat back
+  function leaveMemoryText() {
+    clearTimeout(ui.memSaveT);
+    ui.memSaveT = null;
+    const ae = document.activeElement;
+    if (ae && ae.id === 'mem-text' && ae.blur) { ui.memDraft = ae.value; ae.blur(); }
+    document.body.classList.remove('mem-editing');
+  }
+  function saveMemoryInPlace() {
+    ui.memSaveT = null;
+    if (ui.memDraft == null) return;
+    ui.memQuiet = true;
+    try { saveMemoryDraft(); } finally { ui.memQuiet = false; }
+    const card = document.querySelector('.mem-card');
+    if (card) {
+      card.classList.remove('dirty');
+      const st = card.querySelector('.mem-state');
+      if (st) st.textContent = 'נשמר';
+      const cnt = card.querySelector('.mem-count');
+      if (cnt && MCx()) cnt.textContent = String(MCx().memory(state()).length);
+    }
+    syncMemEditing();
+  }
+  // body.mem-editing (chat sheet hidden) only while the textarea has focus
+  function syncMemEditing() {
+    const ae = document.activeElement;
+    document.body.classList.toggle('mem-editing', !!(ae && ae.id === 'mem-text' && document.getElementById('mem-text') === ae));
+  }
+
   function chatMsgHtml(m, isLast) {
     const M = MCx();
     if (m.role === 'user') return '<div class="mc-msg user">' + esc(m.text) + '</div>';
@@ -1524,9 +1563,11 @@
         '<div class="meal-food-side">' + Math.round((f.protein || 0) * q) + ' חל׳ · ' + Math.round((f.calories || 0) * q) + ' קק״ל' +
         (opts.itemAction ? ' ' + opts.itemAction(f, fi) : '') + '</div></div>';
     }).join('');
-    const head = '<div class="meal-head"><div><strong>' + esc(meal.name) + '</strong>' + (opts.badge ? ' <span class="mc-badge">' + esc(opts.badge) + '</span>' : '') +
-      (meal.time ? '<div class="kicker">' + esc(meal.time) + '</div>' : '') + '</div>' +
-      '<div class="meal-totals">' + fmtMacros(mt, true) + '</div></div>';
+    // v50: name · time · badge on one line, macros on a compact line below
+    const head = '<div class="meal-head"><div class="meal-title"><strong>' + esc(meal.name) + '</strong>' +
+      (meal.time ? '<span class="meal-time">' + ltr(meal.time) + '</span>' : '') +
+      (opts.badge ? '<span class="mc-badge">' + esc(opts.badge) + '</span>' : '') + '</div>' +
+      '<div class="meal-totals">' + mealMacroLine(mt) + '</div></div>';
     const dishBtn = dish
       ? '<button type="button" class="meal-dish' + (open ? ' open' : '') + '" data-action="meal-toggle" data-key="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="meal-dish-name">' + esc(dish) + '</span>' +
@@ -3665,6 +3706,7 @@
     document.body.classList.toggle('is-live', liveOn);
     document.body.classList.toggle('is-builder', !!(ui.editingTemplate || ui.editingMenu || (ui.menuChat && ui.tab === 'nutrition')));
     paintSummaryPreview();
+    syncMemEditing();
 
     document.querySelectorAll('.tab').forEach(function (btn) {
       const activeTab = liveOn ? 'workouts' : (ui.exerciseName ? 'progress' : ui.tab);
@@ -5041,9 +5083,9 @@
     }
     if (action === 'mc-undo-all') { if (MCx() && MCx().undoAll()) toast('התפריט חזר למה שהיה לפני השיחה'); return; }
     if (action === 'mc-mem-undo') { if (MCx() && MCx().undoMemory(btn.dataset.id)) toast('הזיכרון חזר למה שהיה'); return; }
-    if (action === 'mem-toggle') { if (ui.memOpen) saveMemoryDraft(); ui.memOpen = !ui.memOpen; render(); return; }
-    if (action === 'mem-cancel') { ui.memDraft = null; render(); return; }
-    if (action === 'mem-save') { if (!saveMemoryDraft()) toast('נשמר'); render(); return; }
+    if (action === 'mem-toggle') { leaveMemoryText(); if (ui.memOpen) saveMemoryDraft(); ui.memOpen = !ui.memOpen; render(); return; }
+    if (action === 'mem-cancel') { leaveMemoryText(); ui.memDraft = null; render(); return; }
+    if (action === 'mem-save') { leaveMemoryText(); if (!saveMemoryDraft()) toast('נשמר'); render(); return; }
     if (action === 'meal-toggle') {
       ui.mealOpen = ui.mealOpen || {};
       ui.mealOpen[btn.dataset.key] = !ui.mealOpen[btn.dataset.key];
@@ -5356,7 +5398,14 @@
   function onChange(ev) {
     const el = ev.target;
     if (!el) return;
-    if (el.id === 'mem-text') { saveMemoryDraft(); render(); return; }
+    if (el.id === 'mem-text') {
+      // v50: save in place a moment after blur, without re-rendering under the
+      // finger (the tap that blurred it must still land on its button), and
+      // without pulling focus back into the textarea.
+      clearTimeout(ui.memSaveT);
+      ui.memSaveT = setTimeout(saveMemoryInPlace, 250);
+      return;
+    }
     if (el.dataset && el.dataset.qlGrams != null && ui.quick) {
       const i = Number(el.dataset.qlGrams);
       const it = ui.quick.items[i];
@@ -5636,7 +5685,7 @@
     document.addEventListener('focusin', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.add('mem-editing'); });
     document.addEventListener('focusout', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.remove('mem-editing'); });
     if (root.FitMenuChat) {
-      root.FitMenuChat.onChange(function () { if (ui.tab === 'nutrition') render(); });
+      root.FitMenuChat.onChange(function () { if (ui.tab === 'nutrition' && !ui.memQuiet) render(); });
       if (root.FitMenuChat.onStream) root.FitMenuChat.onStream(onMenuStream);
     }
     document.addEventListener('input', function (ev) {
