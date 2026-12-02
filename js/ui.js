@@ -1549,24 +1549,26 @@
     if (ch) {
       // v52: what changed, slot by slot: «ערב: X ← Y · ביטול»
       const lines = M.changeLines ? M.changeLines(ch) : [];
-      if (ch.before && lines.length) {
+      if (ch.before && lines.length && !canUndo) {
+        // menu-declutter: older replies keep one quiet line, no list
+        extra += '<div class="mc-note muted">' + (ch.undone ? 'בוטל · ' : 'שונו: ') + esc(lines.map(function (l) { return l.name; }).join(', ')) + '</div>';
+      } else if (ch.before && lines.length) {
         extra += '<div class="mc-note mc-changes">' + lines.map(function (l) {
           const what = l.removed ? 'הוסרה (' + esc(l.from) + ')' : (!l.from ? 'נוספה: ' + esc(l.to)
             : (l.from === l.to ? esc(l.to) + ' · כמויות עודכנו' : esc(l.from) + ' ← ' + esc(l.to)));
           return '<div class="mc-change' + (l.undone ? ' undone' : '') + '"><span><b>' + esc(l.name) + ':</b> ' + what + '</span>' +
-            (l.undone ? '<span class="muted">בוטל</span>' : (canUndo ? '<button type="button" class="linkish" data-action="mc-undo-slot" data-id="' + esc(ch.id) + '" data-slot="' + esc(l.name) + '">ביטול</button>' : '')) + '</div>';
-        }).join('') +
-          (lines.length > 1 && !ch.undone && canUndo ? '<button type="button" class="linkish mc-undo-msg" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול כל השינויים בהודעה הזו</button>' : '') + '</div>';
+            (l.undone ? '<span class="muted">בוטל</span>' : (canUndo ? '<button type="button" class="mc-undo-ic" data-action="mc-undo-slot" data-id="' + esc(ch.id) + '" data-slot="' + esc(l.name) + '" aria-label="ביטול השינוי ב' + esc(l.name) + '" title="ביטול">↺</button>' : '')) + '</div>';
+        }).join('') + '</div>';
       } else {
-        extra += '<div class="mc-note"><span>' + (ch.before ? 'שונו: ' + esc(M.changedNames(ch).join(', ')) : 'נבנה תפריט חדש') + '</span>' +
-          (ch.undone ? ' · <span class="muted">בוטל</span>' : (canUndo ? ' · <button type="button" class="linkish" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול</button>' : '')) + '</div>';
+        extra += '<div class="mc-note muted"><span>' + (ch.before ? 'שונו: ' + esc(M.changedNames(ch).join(', ')) : 'נבנה תפריט חדש') + '</span>' +
+          (ch.undone ? ' · <span>בוטל</span>' : '') + '</div>';
       }
       if (m.today === false && !ch.undone) extra += '<div class="mc-note muted">השינויים יחולו ממחר, כי היום כבר סימנת ארוחה.</div>';
     }
     if (m.mem && m.mem.length) {
-      extra += '<div class="mc-note mem">' + m.mem.map(function (op) {
-        return (op.op === 'add' ? 'נוסף לזיכרון: ' : 'הוסר מהזיכרון: ') + esc(op.text || (op.item && op.item.text) || '');
-      }).join('<br>') + (m.memUndone ? ' · <span class="muted">בוטל</span>' : (canUndo ? ' · <button type="button" class="linkish" data-action="mc-mem-undo" data-id="' + esc(m.id) + '">בטל</button>' : '')) + '</div>';
+      extra += '<div class="mc-note mem mc-change"><span>' + m.mem.map(function (op) {
+        return (op.op === 'add' ? 'נשמר בזיכרון: ' : 'הוסר מהזיכרון: ') + esc(op.text || (op.item && op.item.text) || '');
+      }).join('<br>') + '</span>' + (m.memUndone ? '<span class="muted">בוטל</span>' : (canUndo ? '<button type="button" class="mc-undo-ic" data-action="mc-mem-undo" data-id="' + esc(m.id) + '" aria-label="ביטול השמירה בזיכרון" title="ביטול">↺</button>' : '')) + '</div>';
     }
     return '<div class="mc-msg model' + (m.ask ? ' ask' : '') + '">' + esc(m.text) + extra + '</div>';
   }
@@ -1604,22 +1606,22 @@
       if (st.autoReset) log += '<div class="mc-sys muted">שיחה חדשה · הקודמת נסגרה אחרי 6 שעות בלי הודעות. התפריט והזיכרון נשמרו.</div>';
       log += '<div class="mc-msg model">' + (hasMenu
         ? 'התפריט שלך למעלה. כתוב מה לשנות, למשל «ערב קל יותר», ואעדכן אותו מיד.'
-        : 'היי! ספר לי מה אתה אוהב, מה לא ומה ההרגלים שלך, ואבנה תפריט. אפשר גם ללחוץ על הצעה.') + '</div>';
+        : 'היי! ספר לי מה אתה אוהב, מה לא ומה ההרגלים שלך, ואבנה תפריט. אפשר גם ללחוץ על הצעה.') +
+        (M.memory(state()).length ? '' : '<div class="mc-note muted">מה שחשוב לך נשמר ב«מה אני יודע עליך» (💡 למעלה).</div>') + '</div>';
     }
     log += shown.map(function (m, i) { return chatMsgHtml(m, i === shown.length - 1 && !busy); }).join('');
     if (busy) log += streamBubble(M.streamText(), M.streamAction ? M.streamAction() : '');
-    const chips = avail && !busy ? '<div class="mc-chips">' + M.chips().map(function (c) {
+    const chips = avail && !busy ? '<div class="mc-chips">' + M.chips().slice(0, 3).map(function (c) {
       return '<button type="button" class="chip" data-action="mc-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
-    }).join('') + (hasMenu ? '<button type="button" class="chip" data-action="mc-fresh">תפריט חדש מאפס</button>' : '') +
-      (msgs.length ? '<button type="button" class="chip mc-new" data-action="mc-new">שיחה חדשה</button>' : '') + '</div>' : '';
+    }).join('') + '</div>' : '';
     const form = avail
       ? '<div class="mc-form"><textarea id="mc-input" rows="1" maxlength="500" enterkeyhint="send" placeholder="' + (hasMenu ? 'מה לשנות?' : 'מה בא לך לאכול?') + '">' + esc(ui.mcDraft || '') + '</textarea>' +
-        '<button type="button" class="btn primary mc-send" data-action="mc-send"' + (busy ? ' disabled' : '') + '>שליחה</button></div>'
+        '<button type="button" class="btn primary mc-send" data-action="mc-send" aria-label="שליחה"' + (busy ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>'
       : '<div class="mc-off"><p class="hp-legend">הצ׳אט עם ה-AI זמין אחרי התחברות לחשבון (הגדרות ← סנכרון).</p>' +
         (hasMenu ? '' : '<button type="button" class="btn" data-action="mc-basic">תפריט בסיסי בלי AI</button>') + '</div>';
     return '<div class="mc-sheet' + (open ? ' open' : '') + '" id="mc-sheet">' +
       '<button type="button" class="mc-handle" data-action="mc-toggle" aria-expanded="' + open + '"><span class="mc-grip"></span>' +
-      '<span>' + (open ? 'הקטנת השיחה' : 'הצגת השיחה' + (msgs.length ? ' (' + msgs.length + ')' : '')) + '</span></button>' +
+      (open ? '<span class="sr-only">הקטנת השיחה</span>' : '<span>הצגת השיחה' + (msgs.length ? ' (' + msgs.length + ')' : '') + '</span>') + '</button>' +
       '<div class="mc-log" id="mc-log" aria-live="polite">' + log + '</div>' + chips + form + '</div>';
   }
 
@@ -1641,19 +1643,32 @@
         return '<span class="mc-stat' + (off ? ' off' : '') + '">' + label + ' <b dir="ltr">' + r(v) + (goal ? '/' + r(goal) : '') + '</b></span>';
       };
       menuHtml = '<div class="mc-stats" aria-label="סה״כ ליום מול היעד">' + stat('חל׳', tot.protein, t.protein) + stat('קק״ל', tot.calories, t.calories) +
-        stat('פחמ׳', tot.carbs, t.carbs) + stat('שומן', tot.fat, t.fat) + '</div>' +
+        '<span class="mc-stats-minor">' + stat('פחמ׳', tot.carbs, t.carbs) + stat('שומן', tot.fat, t.fat) + '</span></div>' +
         meals.map(function (meal, i) {
-          return mealDishCard(meal, 'c' + i, { compact: true, cls: hl[i] ? 'mc-' + hl[i] : '', badge: hl[i] === 'fresh' ? 'עודכן' : '' });
+          return mealDishCard(meal, 'c' + i, { compact: true, cls: hl[i] ? 'mc-' + hl[i] : '' });
         }).join('');
     } else {
-      menuHtml = '<div class="card empty mc-empty"><p>עוד אין תפריט. כתוב למטה מה בא לך, או לחץ «תבנה לי תפריט».</p></div>';
+      menuHtml = '<div class="mc-empty-ph">התפריט יופיע כאן</div>';
     }
     const banner = meals && M.todayLocked && M.todayLocked()
-      ? '<div class="mc-banner" role="status">השינויים יחולו ממחר · היום כבר סימנת ארוחה, אז תפריט היום נשאר כמו שהוא.</div>' : '';
-    return pageHead('<div><p class="kicker">התפריט שלי · כל השבוע</p><h1>תפריט בצ׳אט</h1></div>',
-      (M.canUndoAll() ? '<button type="button" class="btn mc-undo-all" data-action="mc-undo-all" aria-label="ביטול כל השינויים מהשיחה">↺ ביטול הכל</button>' : '') +
-      '<button type="button" class="btn mc-done" data-action="mc-close">סיום</button>', { noGear: true }) +
-      banner + renderMemoryCard() + '<div class="mc-menu">' + menuHtml + '</div><div class="mc-spacer"></div>' + renderChatSheet();
+      ? '<div class="mc-banner" role="status">היום כבר סימנת ארוחה · השינויים יחולו ממחר</div>' : '';
+    // menu-declutter: rare actions live behind one ⋯ menu; memory is an icon
+    const msgs = M.messages();
+    const latest = M.latestModelId ? M.latestModelId() : null;
+    const lastMsg = latest ? msgs.filter(function (m) { return m.id === latest; })[0] : null;
+    const lastCh = lastMsg && lastMsg.change ? M.change(lastMsg.change) : null;
+    const items = [];
+    if (lastCh && !lastCh.undone && lastCh.before) items.push('<button type="button" class="mc-more-item" data-action="mc-undo" data-id="' + esc(lastCh.id) + '">↺ ביטול התשובה האחרונה</button>');
+    if (M.canUndoAll()) items.push('<button type="button" class="mc-more-item" data-action="mc-undo-all">↺ ביטול כל השינויים מהשיחה</button>');
+    if (msgs.length) items.push('<button type="button" class="mc-more-item" data-action="mc-new">שיחה חדשה</button>');
+    if (meals) items.push('<button type="button" class="mc-more-item" data-action="mc-fresh">תפריט חדש מאפס</button>');
+    const memN = M.memory(state()).length;
+    const more = items.length ? '<div class="mc-more-wrap"><button type="button" class="head-btn mc-more-btn" data-action="mc-more" aria-haspopup="true" aria-expanded="' + !!ui.mcMore + '" aria-label="עוד פעולות">⋯</button>' +
+      (ui.mcMore ? '<button type="button" class="mc-more-backdrop" data-action="mc-more" aria-label="סגירה"></button><div class="mc-more-menu" role="menu">' + items.join('') + '</div>' : '') + '</div>' : '';
+    return pageHead('<h1>התפריט שלי</h1>',
+      '<button type="button" class="head-btn mc-mem-btn' + (ui.memOpen ? ' on' : '') + '" data-action="mem-toggle" aria-expanded="' + !!ui.memOpen + '" aria-label="מה אני יודע עליך (' + memN + ')" title="מה אני יודע עליך"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5a6.5 6.5 0 0 0-3.9 11.7c.6.5.9 1.1.9 1.8V18h6v-1c0-.7.3-1.3.9-1.8A6.5 6.5 0 0 0 12 3.5ZM9.5 21h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + (memN ? '<span class="mc-mem-n">' + memN + '</span>' : '') + '</button>' +
+      more + '<button type="button" class="btn mc-done" data-action="mc-close">סיום</button>', { noGear: true }) +
+      banner + (ui.memOpen ? renderMemoryCard() : '') + '<div class="mc-menu">' + menuHtml + '</div><div class="mc-spacer"></div>' + renderChatSheet();
   }
 
   function afterMenuChatRender(keep) {
@@ -5515,6 +5530,8 @@
       return;
     }
     if (action === 'mc-toggle') { ui.mcOpen = !(ui.mcOpen !== false); render(); return; }
+    if (action === 'mc-more') { ui.mcMore = !ui.mcMore; render(); return; }
+    if (ui.mcMore && /^mc-(undo|undo-all|new|fresh)$/.test(action)) { ui.mcMore = false; render(); }
     if (action === 'mc-send') {
       const ta = document.getElementById('mc-input');
       const txt = ta ? String(ta.value || '').trim() : '';

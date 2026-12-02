@@ -2694,3 +2694,49 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
 /* v56: a small unit inside a ring value («250 מ״ל») */
 .score-num .ring-unit { display: block; font-size: 10px; font-weight: 600; line-height: 1; opacity: .8; margin-top: 1px; }
 .score-num { flex-direction: column; }
+
+/* ---- menu-declutter mockup: one accent, fewer boxes, rare actions behind ⋯ ---- */
+.mc-mem-btn, .mc-more-btn { position: relative; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.3rem; line-height: 1; color: var(--text-muted); }
+.mc-mem-btn.on { color: var(--accent); }
+.mc-mem-n { position: absolute; top: 1px; inset-inline-end: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bg-card-2); color: var(--text-muted); font-size: 0.66rem; font-weight: 700; line-height: 16px; }
+.mc-more-wrap { position: relative; }
+.mc-more-backdrop { position: fixed; inset: 0; background: transparent; border: 0; z-index: 60; }
+.mc-more-menu { position: absolute; top: 48px; inset-inline-end: 0; z-index: 61; min-width: 230px; padding: 6px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--line-strong); box-shadow: 0 12px 30px rgba(10, 0, 25, 0.25); display: flex; flex-direction: column; }
+.mc-more-item { min-height: 44px; text-align: start; padding: 0 12px; background: none; border: 0; border-radius: 10px; color: var(--text); font: inherit; font-size: 0.9rem; }
+.mc-more-item:active { background: var(--bg-card-2); }
+.page-head:has(.mc-done) h1 { font-size: 1.45rem; }
+/* day totals: protein + kcal lead, carbs/fat quiet; off-target is the only warm color */
+.mc-stats { gap: 2px 12px; padding: 2px 2px 8px; flex-wrap: nowrap; align-items: baseline; white-space: nowrap; overflow: hidden; }
+.mc-stats .mc-stat b { font-weight: 650; }
+.mc-stats-minor { display: inline-flex; gap: 10px; opacity: .75; font-size: 0.74rem; margin-inline-start: auto; }
+.mc-stats-minor .mc-stat b { font-size: 0.78rem; }
+/* meal rows: one surface, no box inside the box, no badge */
+.mc-menu .meal-card.compact { padding: 9px 12px; margin-bottom: 6px; border-color: transparent; box-shadow: none; }
+.meal-card.compact .meal-head { margin-bottom: 0; }
+.meal-card.compact .meal-title .meal-time { color: var(--text-dim); font-size: 0.78rem; }
+.meal-card.compact .meal-dish { background: none; border: 0; padding: 0; min-height: 34px; box-shadow: none; }
+.meal-card.compact .meal-dish-name { font-weight: 500; color: var(--text-muted); font-size: 0.9rem; }
+.meal-card.compact .meal-dish .chev { color: var(--text-dim); }
+.meal-card.compact.mc-fresh { border-color: transparent; box-shadow: none; animation: none; border-inline-start: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg-card)); }
+.meal-card.compact.mc-fresh .meal-dish-name { color: var(--text); }
+.meal-card.compact.mc-touched { border-inline-start: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+/* sheet */
+.mc-handle { min-height: 22px; padding: 7px 0 5px; }
+.mc-sheet.open .mc-handle { min-height: 20px; }
+.mc-msg.ask { border: 0; }
+.mc-note { font-size: 0.78rem; }
+.mc-note.mem { color: var(--text-muted); }
+.mc-change { min-height: 34px; border-top: 0; }
+.mc-change > span:first-child { color: var(--text-muted); }
+.mc-change b { color: var(--text); font-weight: 600; }
+.mc-undo-ic { flex: none; width: 40px; height: 34px; border: 0; background: none; color: var(--accent); font-size: 1.05rem; border-radius: 8px; }
+.mc-undo-ic:active { background: var(--bg-card-2); }
+.mc-chips { flex-wrap: nowrap; }
+.mc-chips .chip { min-height: 38px; padding: 4px 12px; background: none; border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; }
+body.kb-open .mc-chips { display: none; }
+.mc-send { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.mc-form textarea { border-radius: 22px; }
+.mc-banner { padding: 7px 12px; font-size: 0.8rem; }
+
+.mc-empty-ph { padding: 28px 12px; text-align: center; color: var(--text-dim); font-size: 0.85rem; border: 1px dashed var(--line-strong); border-radius: 14px; }
+@media (max-width: 380px) { .mc-stats { gap: 2px 9px; } .mc-stats-minor { gap: 8px; } }
