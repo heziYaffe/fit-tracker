@@ -90,7 +90,7 @@ assert(MC.removeProduct(prod.id) && !F.byId[prod.id] && F.matchFood('טונה ס
   const ans = await MC.send('תודה');
   assert(MC.latestModelId() === ans.id, 'a reply without a change is the latest → nothing to undo elsewhere');
   assert(/const canUndo = !M\.latestModelId \|\| M\.latestModelId\(\) === m\.id/.test(ui), 'chatMsgHtml gates undo links on the latest reply');
-  assert((ui.match(/canUndo \?/g) || []).length >= 3 && /!ch\.undone && canUndo/.test(ui), 'slot, message, memory undo all gated');
+  assert((ui.match(/canUndo \?/g) || []).length >= 2 && /ביטול התשובה האחרונה/.test(ui), 'slot + memory undo gated in the bubble; the reply undo lives in ⋯ for the latest reply only');
   assert(/data-action="mc-undo-all"/.test(ui), 'the header «ביטול הכל» stays');
 
   // ---- history: last 10 ----
