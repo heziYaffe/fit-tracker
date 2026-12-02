@@ -178,6 +178,7 @@
 
   function closeModal() {
     const typ = ui.modal && ui.modal.type;
+    stopScan();
     ui.modal = null;
     render();
     if (typ === 'levelup' || typ === 'unlock') showNextCeleb();
@@ -1294,6 +1295,71 @@
     return alt ? '<div class="cook-alt">' + esc(alt.text) + '</div>' : '';
   }
 
+  // v54: search suggestions under the text box. Empty box → «נבחרו בעבר»
+  // (one tap logs it). Typing one food → «נבחרו בעבר», then the built-in
+  // table, then Open Food Facts on request (its search is rate limited, so
+  // never as-you-type). A tap puts the food in the "understood" list.
+  function qlSearchText(t) {
+    t = String(t || '').trim();
+    // one food name, not a sentence to parse («2 ביצים ופרוסת לחם»)
+    return t.length >= 2 && t.length <= 40 && !/[,،;\n+\d]/.test(t) && t.split(/\s+/).length <= 4 ? t : '';
+  }
+  function qlSuggestHtml(q, date) {
+    const F = root.FitFood;
+    const items = q.items || [];
+    const t = qlSearchText(q.text);
+    ui.qlSugg = [];
+    const push = function (src, item) { ui.qlSugg.push({ src: src, item: item }); return ui.qlSugg.length - 1; };
+    if (!String(q.text || '').trim()) {
+      if (items.length || !Store.pastPicks) return '';
+      const picks = Store.pastPicks('', 8);
+      if (!picks.length) return '';
+      return '<div class="field ql-past"><span class="kicker">נבחרו בעבר · לחיצה מוסיפה ליומן</span><div class="food-chips">' +
+        picks.map(function (pk) {
+          const k = push(pk.kind, pk.item);
+          return '<button type="button" class="chip food-chip" data-action="ql-past-log" data-k="' + k + '" data-date="' + date + '">' +
+            esc(pk.name) + ' <span>' + Math.round(pk.item.calories || 0) + '</span></button>';
+        }).join('') + '</div></div>';
+    }
+    if (!t) return '';
+    const row = function (k, title, sub, badge) {
+      return '<button type="button" class="list-item ql-sugg-item" data-action="ql-sugg-pick" data-k="' + k + '">' +
+        '<div class="title">' + esc(title) + (badge ? ' <span class="badge-mini">' + esc(badge) + '</span>' : '') + '</div><div class="sub">' + esc(sub) + '</div></button>';
+    };
+    const mine = Store.pastPicks ? Store.pastPicks(t, 4) : [];
+    const mineNames = {};
+    mine.forEach(function (pk) { mineNames[String(pk.item.dbId || '') + '|' + pk.name] = 1; });
+    const local = F && F.searchLocal ? F.searchLocal(t, 4).filter(function (it) { return !mine.some(function (pk) { return pk.item.dbId && pk.item.dbId === it.dbId; }); }) : [];
+    let html = '';
+    if (mine.length) {
+      html += '<p class="ql-sec">נבחרו בעבר</p><div class="list">' + mine.map(function (pk) {
+        return row(push(pk.kind, pk.item), pk.name, (pk.item.grams ? pk.item.grams + ' ג׳ · ' : '') + macroLine(pk.item), pk.uses > 1 ? pk.uses + ' פעמים' : '');
+      }).join('') + '</div>';
+    }
+    if (local.length) {
+      html += '<p class="ql-sec">מהמאגר המובנה</p><div class="list">' + local.map(function (it) {
+        return row(push('db', it), it.label, macroLine(it), '');
+      }).join('') + '</div>';
+    }
+    const off = q.off && q.off.q === t ? q.off : null;
+    if (off && off.loading) html += '<p class="kicker ql-off-wait"><span class="spin" aria-hidden="true"></span> מחפש ב-Open Food Facts…</p>';
+    else if (off && off.error) html += '<p class="kicker">' + esc(off.error) + '</p><button type="button" class="btn tiny" data-action="ql-off" data-q="' + esc(t) + '">נסה שוב</button>';
+    else if (off && off.results) {
+      html += '<p class="ql-sec">Open Food Facts</p>' + (off.results.length ? '<div class="list">' + off.results.map(function (it) {
+        return row(push('off', it), it.name, it.grams + ' ג׳ · ' + macroLine(it), '');
+      }).join('') + '</div>' : '<p class="kicker">לא נמצא ב-Open Food Facts. אפשר לסרוק את הברקוד או להוסיף מהתווית.</p>' +
+        '<button type="button" class="btn tiny" data-action="prod-new" data-name="' + esc(t) + '">הוספת מוצר מהתווית</button>') +
+        '<p class="hp-legend off-attr">נתונים: Open Food Facts</p>';
+    } else {
+      html += '<button type="button" class="btn tiny ql-off-btn" data-action="ql-off" data-q="' + esc(t) + '">חיפוש «' + esc(t) + '» ב-Open Food Facts</button>';
+    }
+    return '<div class="ql-sugg">' + html + '</div>';
+  }
+  function refreshQlSugg() {
+    const el = document.getElementById('ql-sugg');
+    if (el) el.innerHTML = qlSuggestHtml(qlState(), el.dataset.date || ui.nutritionDate || E.todayISO());
+  }
+
   function renderQuickLog(date) {
     const q = qlState();
     const F = root.FitFood;
@@ -1323,11 +1389,12 @@
     }).join('');
     const ok = items.filter(function (it) { return !it.unmatched; });
     const tot = F ? F.totals(ok) : { calories: 0, protein: 0, carbs: 0, fat: 0 };
-    const recents = Store.recentFoodLog ? Store.recentFoodLog(6) : [];
     return '<section class="card quick-log">' +
-      '<div class="section-title" style="margin-top:0"><h2>מה אכלת?</h2>' +
-      '<button type="button" class="linkish" data-action="ql-barcode">' + (q.barcode ? 'סגירת ברקוד' : 'ברקוד') + '</button></div>' +
+      '<div class="section-title" style="margin-top:0"><h2>מה אכלת?</h2><div class="ql-head-btns">' +
+      '<button type="button" class="linkish" data-action="ql-barcode">' + (q.barcode ? 'סגירה' : 'הקלדת ברקוד') + '</button>' +
+      '<button type="button" class="btn tiny ql-scan" data-action="scan-open" data-target="ql">סריקת ברקוד</button></div></div>' +
       '<textarea id="ql-text" rows="2" placeholder="למשל: 2 ביצים ופרוסת לחם מלא, קוטג׳">' + esc(q.text || '') + '</textarea>' +
+      '<div id="ql-sugg" data-date="' + date + '">' + qlSuggestHtml(q, date) + '</div>' +
       (q.barcode ? '<div class="reps-editor ql-barcode"><input type="text" id="ql-code" inputmode="numeric" placeholder="מספר הברקוד שעל האריזה" value="' + esc(q.code || '') + '" />' +
         '<button type="button" class="btn tiny" data-action="ql-code-go">חיפוש</button></div>' : '') +
       '<div class="live-actions"><button type="button" class="btn primary" data-action="ql-parse"' + (q.busy ? ' disabled' : '') + '>' + (q.busy ? 'מחשב…' : 'חישוב') + '</button>' +
@@ -1335,12 +1402,7 @@
       (rows ? '<p class="ql-understood">' + (ok.length ? 'זה מה שהבנתי · אפשר לתקן גרמים לפני שמוסיפים' : 'לא הבנתי את זה עדיין') + '</p><div class="ql-list">' + rows + '</div>' : '') +
       (ok.length ? '<p class="ql-total">סה״כ: ' + esc(macroLine(tot)) + '</p>' +
         '<button type="button" class="btn primary wide" data-action="ql-add" data-date="' + date + '">הוספה ליומן</button>' : '') +
-      (recents.length && !items.length ? '<div class="field"><span class="kicker">אכלת לאחרונה · לחיצה מוסיפה שוב</span><div class="food-chips">' +
-        recents.map(function (r) {
-          return '<button type="button" class="chip food-chip" data-action="ql-recent" data-id="' + esc(r.id) + '" data-date="' + date + '">' +
-            esc(r.label || r.name) + ' <span>' + Math.round(r.calories) + '</span></button>';
-        }).join('') + '</div></div>' : '') +
-      '<p class="hp-legend">ערכים: USDA FoodData Central ותוויות יצרן (Open Food Facts).</p>' +
+      '<p class="hp-legend">ערכים: USDA FoodData Central, תוויות יצרן ו-Open Food Facts.</p>' +
       '</section>';
   }
 
@@ -1356,7 +1418,7 @@
         return '<div class="ql-item"><div class="ql-name">' + esc(r.label || r.name) + cookAltHtml(r) + '</div>' +
           '<div class="ql-macros">' + esc(macroLine(r)) + '</div>' +
           '<div class="ql-ctl">' + (g > 0 ? '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-log-grams="' + esc(r.id) + '" value="' + g + '" aria-label="גרמים" /> ג׳</label>' : '') +
-          '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לקבועים</button>' +
+          '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לספרייה</button>' +
           '<button type="button" class="icon-btn" data-action="ql-remove" data-id="' + esc(r.id) + '" aria-label="מחיקה">×</button></div></div>';
       }).join('') + '</section>';
   }
@@ -3321,6 +3383,7 @@
     }
     overlay.hidden = false;
     const type = ui.modal.type;
+    if (type !== 'scan') { stopScan(); delete overlay.dataset.scanKey; }
     if (type === 'workout') {
       overlay.innerHTML = renderWorkoutSheet();
       fillLastHints();
@@ -3328,6 +3391,7 @@
     else if (type === 'metrics') overlay.innerHTML = renderMetricsSheet();
     else if (type === 'confirm') overlay.innerHTML = renderConfirm();
     else if (type === 'add-product') overlay.innerHTML = renderProductSheet();
+    else if (type === 'scan') { renderScanOverlay(overlay); return; }
     else if (type === 'badge') overlay.innerHTML = renderBadgeDialog();
     else if (type === 'food') overlay.innerHTML = renderFoodSheet();
     else if (type === 'start-kind') overlay.innerHTML = renderStartKindSheet();
@@ -3437,6 +3501,136 @@
       '</div>';
   }
 
+  // ---------- v54: camera barcode scanner ----------
+  // The sheet is drawn once per stage, so a re-render elsewhere never drops
+  // the live video. Stages: camera, looking, notfound, neterror, denied,
+  // nocamera, busy, unsupported, error.
+  function stopScan() {
+    if (ui.scanCtl) { try { ui.scanCtl.stop(); } catch (e) { /* ignore */ } ui.scanCtl = null; }
+  }
+  function scanProps() { return ui.modal && ui.modal.type === 'scan' ? ui.modal.props : null; }
+  function setScanStage(stage, extra) {
+    const p = scanProps();
+    if (!p) return;
+    Object.assign(p, { stage: stage }, extra || {});
+    if (stage !== 'camera') stopScan();
+    renderOverlay();
+  }
+  const SCAN_MSG = {
+    denied: ['אין גישה למצלמה', 'כדי לסרוק צריך לאשר גישה למצלמה. באייפון: הגדרות ← Safari ← מצלמה ← «לשאול» או «לאפשר», ואז לפתוח שוב את הסריקה. בינתיים אפשר להקליד את הספרות שמתחת לפסים.'],
+    nocamera: ['לא נמצאה מצלמה', 'אפשר להקליד את הספרות שמתחת לפסים.'],
+    busy: ['המצלמה תפוסה', 'אולי אפליקציה אחרת משתמשת בה. סגרו אותה ונסו שוב, או הקלידו את הברקוד.'],
+    unsupported: ['הדפדפן הזה לא מאפשר מצלמה', 'אפשר להקליד את הספרות שמתחת לפסים.'],
+    error: ['הסריקה לא הצליחה', 'נסו שוב, או הקלידו את הברקוד.'],
+    paused: ['הסריקה נעצרה', 'המצלמה נכבתה כשיצאתם מהאפליקציה.']
+  };
+  function scanTypedHtml(code) {
+    return '<div class="prod-code scan-typed"><label class="field"><span>ברקוד</span><input type="text" inputmode="numeric" id="scan-code" value="' + esc(code || '') + '" placeholder="7290…" autocomplete="off" /></label>' +
+      '<button type="button" class="btn" data-action="scan-code-go">חיפוש</button></div>';
+  }
+  function renderScanOverlay(overlay) {
+    const p = scanProps() || {};
+    const stage = p.stage || 'camera';
+    const key = stage + '|' + (p.code || '');
+    if (overlay.dataset.scanKey === key && overlay.querySelector('.scan-sheet')) return;
+    overlay.dataset.scanKey = key;
+    let body = '';
+    if (stage === 'camera') {
+      body = '<div class="scan-view"><video id="scan-video" playsinline muted autoplay></video><div class="scan-frame" aria-hidden="true"></div>' +
+        '<p class="scan-hint" id="scan-hint"><span class="spin" aria-hidden="true"></span> פותח מצלמה…</p></div>' +
+        '<p class="hp-legend">כוונו את הברקוד שעל האריזה לתוך המסגרת. הסריקה קורית לבד.</p>' +
+        '<button type="button" class="btn wide" data-action="scan-type">הקלדת ברקוד במקום</button>';
+    } else if (stage === 'typing') {
+      body = '<p class="hp-legend">הספרות שמתחת לפסים (8 או 13).</p>' + scanTypedHtml(p.code);
+    } else if (stage === 'looking') {
+      body = '<p class="scan-status"><span class="spin" aria-hidden="true"></span> מחפש את <b dir="ltr">' + esc(p.code) + '</b> ב-Open Food Facts…</p>';
+    } else if (stage === 'notfound') {
+      body = '<p class="scan-status">הברקוד <b dir="ltr">' + esc(p.code) + '</b> לא נמצא ב-Open Food Facts (או שחסרים בו ערכים תזונתיים).</p>' +
+        '<button type="button" class="btn primary wide" data-action="prod-new" data-code="' + esc(p.code) + '" data-then="' + esc(p.target || '') + '">הוספה מהתווית</button>' +
+        '<button type="button" class="btn wide" data-action="scan-again">סריקה נוספת</button>';
+    } else if (stage === 'neterror') {
+      body = '<p class="scan-status">אין חיבור ל-Open Food Facts כרגע. הברקוד: <b dir="ltr">' + esc(p.code) + '</b></p>' +
+        '<button type="button" class="btn primary wide" data-action="scan-retry">נסה שוב</button>' +
+        '<button type="button" class="btn wide" data-action="prod-new" data-code="' + esc(p.code) + '" data-then="' + esc(p.target || '') + '">הוספה מהתווית</button>';
+    } else {
+      const m = SCAN_MSG[stage] || SCAN_MSG.error;
+      body = '<div class="scan-err" role="alert"><h3>' + esc(m[0]) + '</h3><p>' + esc(m[1]) + '</p></div>' + scanTypedHtml(p.code) +
+        (stage === 'denied' || stage === 'unsupported' ? '' : '<button type="button" class="btn wide" data-action="scan-again">לנסות שוב את המצלמה</button>');
+    }
+    overlay.innerHTML = '<div class="sheet scan-sheet" role="dialog" aria-label="סריקת ברקוד"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>סריקת ברקוד</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' + body +
+      '<p class="hp-legend off-attr">נתונים: Open Food Facts</p></div>';
+    if (stage === 'camera' && root.FitScan) {
+      stopScan();
+      const video = document.getElementById('scan-video');
+      ui.scanCtl = root.FitScan.start(video, function (code) { haptic(20); scanFound(code); }, function (st) {
+        if (st === 'live') { const h = document.getElementById('scan-hint'); if (h) h.textContent = 'מחפש ברקוד…'; return; }
+        setScanStage(st);
+      });
+    }
+  }
+  function openScan(target, extra) {
+    openModal('scan', Object.assign({ target: target, stage: root.FitScan && root.FitScan.supported() ? 'camera' : 'unsupported' }, extra || {}));
+  }
+  // a code (scanned or typed) → the user's library first, then Open Food Facts
+  function scanFound(code) {
+    const p = scanProps();
+    if (!p) return;
+    code = String(code || '').replace(/\D/g, '');
+    if (!root.FitFood.validBarcode(code)) { toast('ברקוד לא תקין · 8 או 13 ספרות'); setScanStage(p.stage === 'camera' ? 'camera' : 'typing', { code: code }); return; }
+    const own = Store.findLibrary({ code: code });
+    if (own) { scanDone(p, Store.libraryItem(own), code); return; }
+    const table = root.FitFood.foodByCode ? root.FitFood.foodByCode(code) : null;
+    if (table && p.target !== 'prod') { scanDone(p, Object.assign(table, { code: code }), code); return; }
+    setScanStage('looking', { code: code });
+    root.FitFood.lookupBarcode(code).then(function (item) {
+      const cur = scanProps();
+      if (!cur || cur.code !== code) return;
+      if (item) scanDone(cur, item, code);
+      else if (cur.target === 'prod') backToProduct(cur, { code: code }, 'לא נמצא ב-Open Food Facts · אפשר למלא מהתווית');
+      else setScanStage('notfound');
+    }, function () {
+      const cur = scanProps();
+      if (cur && cur.code === code) setScanStage('neterror');
+    });
+  }
+  function backToProduct(p, fill, msg) {
+    const props = p.prodProps || { draft: { name: '', un: 'מנה', g: '', k: '', p: '', c: '', f: '', kind: '', code: '' }, ask: '', then: '' };
+    Object.assign(props.draft, fill || {});
+    stopScan();
+    ui.modal = { type: 'add-product', props: props };
+    render();
+    if (msg) toast(msg);
+  }
+  function scanDone(p, item, code) {
+    item = Object.assign({}, item, { code: item.code || code });
+    if (p.target === 'prod') {
+      const pr = item.per100 || {};
+      backToProduct(p, { name: item.name, g: item.grams || 100, k: Math.round(pr.k || 0), p: pr.p, c: pr.c, f: pr.f, code: code, kind: (item.tags || [])[0] || '' }, 'נמצא · בדקו את הערכים ושמרו');
+      return;
+    }
+    if (p.target === 'lib') {
+      const row = Store.saveToLibrary(item, { revive: true, name: true });
+      closeModal();
+      toast(row ? 'נשמר בספרייה: ' + row.name : 'כבר בספרייה');
+      return;
+    }
+    closeModal();
+    const q = qlState();
+    q.items.push(item);
+    q.code = '';
+    if (ui.tab !== 'nutrition' || ui.menuChat) { ui.tab = 'nutrition'; ui.menuChat = false; }
+    render();
+    toast('נמצא: ' + item.name);
+    const sec = document.querySelector('.quick-log');
+    if (sec) { try { sec.scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } }
+  }
+  // typed barcode in the quick log (no camera)
+  function barcodeToLog(code) {
+    openModal('scan', { target: 'ql', stage: 'typing', code: code });
+    scanFound(code);
+  }
+
   // v53: «הוספת מוצר» — a product the table doesn't have, by barcode (Open
   // Food Facts) or from the label; it joins the chat catalog and the log.
   function prodDraft() { return ui.modal && ui.modal.type === 'add-product' ? ui.modal.props.draft : null; }
@@ -3456,7 +3650,8 @@
       '<div class="sheet-head"><h2>הוספת מוצר</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
       '<p class="hp-legend">מוצר שאין במאגר: לפי ברקוד, או מהתווית (כל הערכים ל-100 גרם). אחרי ההוספה הצ׳אט ויומן האוכל יכירו אותו.</p>' +
       '<div class="prod-code"><label class="field"><span>ברקוד</span><input type="text" inputmode="numeric" id="prod-code" value="' + esc(d.code || '') + '" placeholder="7290…" /></label>' +
-      '<button type="button" class="btn" data-action="prod-lookup">חיפוש</button></div>' +
+      '<button type="button" class="btn" data-action="prod-lookup">חיפוש</button>' +
+      '<button type="button" class="btn" data-action="scan-open" data-target="prod">סריקה</button></div>' +
       '<label class="field"><span>שם</span><input type="text" id="prod-name" maxlength="60" value="' + esc(d.name || '') + '" /></label>' +
       '<div class="prod-grid">' + num('k', 'קק״ל', '1') + num('p', 'חלבון') + num('c', 'פחמימה') + num('f', 'שומן') + '</div>' +
       '<div class="prod-grid three">' +
@@ -3464,8 +3659,8 @@
         num('g', 'גרם ביחידה', '1') +
         '<label class="field"><span>כשרות</span><select id="prod-kind"><option value=""' + (!d.kind ? ' selected' : '') + '>פרווה</option><option value="dairy"' + (d.kind === 'dairy' ? ' selected' : '') + '>חלבי</option><option value="meat"' + (d.kind === 'meat' ? ' selected' : '') + '>בשרי</option></select></label>' +
       '</div>' +
-      '<button type="button" class="btn primary wide" data-action="prod-save">הוספה למוצרים שלי</button>' +
-      (mine.length ? '<div class="section-title"><h2>המוצרים שלי</h2></div><div class="list prod-list">' + mine.map(function (f) {
+      '<button type="button" class="btn primary wide" data-action="prod-save">שמירה בספרייה</button>' +
+      (mine.length ? '<div class="section-title"><h2>מוצרים בספרייה</h2></div><div class="list prod-list">' + mine.map(function (f) {
         return '<div class="prod-row"><span>' + esc(f.name) + ' <span class="muted">· ' + Math.round(f.k) + ' קק״ל ל-100 ג׳</span></span>' +
           '<button type="button" class="linkish" data-action="prod-remove" data-id="' + esc(f.id) + '">מחיקה</button></div>';
       }).join('') + '</div>' : '') +
@@ -3550,21 +3745,23 @@
       ? foods.filter(function (f) { return String(f.name || '').indexOf(q) >= 0; })
       : foods;
     const rows = filtered.map(function (f) {
-      const bits = [f.protein + 'ג׳ חלבון', f.calories + ' קק״ל'];
+      const bits = [(f.grams ? f.grams + ' ג׳ · ' : '') + Math.round(f.protein * 10) / 10 + 'ג׳ חלבון', Math.round(f.calories) + ' קק״ל'];
       if (f.carbs !== '' && f.carbs != null) bits.push(f.carbs + ' פחמ׳');
       if (f.fat !== '' && f.fat != null) bits.push(f.fat + ' שומן');
       return '<div class="food-row">' +
         '<button type="button" class="btn primary food-add" data-action="use-food" data-id="' + esc(f.id) + '" data-date="' + date + '">+ ' + esc(f.name) + '</button>' +
         '<div class="food-meta"><span>' + esc(bits.join(' · ')) + '</span>' +
-        (f.uses ? '<span class="kicker">' + f.uses + ' פעמים</span>' : '') + '</div>' +
+        (f.uses ? '<span class="kicker">' + f.uses + ' פעמים</span>' : '') +
+        (f.code ? '<span class="kicker">ברקוד</span>' : (f.auto ? '<span class="kicker">נשמר אוטומטית</span>' : '')) + '</div>' +
         '<div class="food-actions">' +
         '<button type="button" class="linkish" data-action="edit-food" data-id="' + esc(f.id) + '">עריכה</button>' +
         '<button type="button" class="linkish" data-action="delete-food" data-id="' + esc(f.id) + '">מחיקה</button>' +
         '</div></div>';
     }).join('');
     return '<section class="card"><div class="section-title" style="margin-top:0"><h2>ספריית מאכלים</h2>' +
-      '<button type="button" class="linkish" data-action="edit-food" data-id="">+ מאכל</button></div>' +
-      '<p class="hp-legend">לחיצה מוסיפה את הערכים ליום הנבחר. הפריטים השכיחים מופיעים ראשונים.</p>' +
+      '<div class="ql-head-btns"><button type="button" class="linkish" data-action="edit-food" data-id="">+ מאכל</button>' +
+      '<button type="button" class="btn tiny" data-action="scan-open" data-target="lib">סריקת מוצר</button></div></div>' +
+      '<p class="hp-legend">לחיצה מוסיפה ליומן של היום הנבחר. מה שרושמים פעמיים, ומוצרים מברקוד, נשמרים כאן לבד. מאכל עם משקל מנה זמין גם לצ׳אט התפריט.</p>' +
       (foods.length ? '<label class="field"><span>חיפוש</span><input type="search" id="food-query" value="' + esc(ui.foodQuery || '') + '" placeholder="שם המאכל" autocomplete="off" /></label>' : '') +
       (rows || (foods.length ? '<p class="kicker">אין מאכלים שמתאימים לחיפוש.</p>' : '<p class="kicker">הספרייה ריקה.</p>')) +
       '</section>';
@@ -3580,6 +3777,7 @@
       '<label class="field"><span>שם</span><input type="text" id="food-name" value="' + esc(f.name || '') + '" /></label>' +
       '<label class="field"><span>חלבון (גרם)</span><input type="number" id="food-protein" min="0" step="0.5" value="' + esc(f.protein == null ? '' : f.protein) + '" /></label>' +
       '<label class="field"><span>קלוריות</span><input type="number" id="food-calories" min="0" step="1" value="' + esc(f.calories == null ? '' : f.calories) + '" /></label>' +
+      '<label class="field"><span>משקל המנה בגרם (אופציונלי · כך הצ׳אט יוכל להשתמש בו)</span><input type="number" id="food-grams" min="0" step="1" inputmode="numeric" value="' + esc(f.grams || '') + '" /></label>' +
       '<label class="field"><span>פחמימות (אופציונלי)</span><input type="number" id="food-carbs" min="0" step="0.5" value="' + esc(f.carbs == null || f.carbs === '' ? '' : f.carbs) + '" /></label>' +
       '<label class="field"><span>שומן (אופציונלי)</span><input type="number" id="food-fat" min="0" step="0.5" value="' + esc(f.fat == null || f.fat === '' ? '' : f.fat) + '" /></label>' +
       '</div>';
@@ -5143,20 +5341,48 @@
       return;
     }
     if (action === 'ql-barcode') { const q = qlState(); q.barcode = !q.barcode; render(); return; }
+    if (action === 'ql-off') {
+      const q = qlState();
+      const t = btn.dataset.q || qlSearchText(q.text);
+      if (!t) return;
+      q.off = { q: t, loading: true };
+      refreshQlSugg();
+      root.FitFood.searchProducts(t).then(function (results) {
+        if (q.off && q.off.q === t) { q.off = { q: t, results: results }; refreshQlSugg(); }
+      }).catch(function () {
+        if (q.off && q.off.q === t) { q.off = { q: t, error: 'Open Food Facts לא זמין כרגע. נסו שוב עוד רגע.' }; refreshQlSugg(); }
+      });
+      return;
+    }
+    if (action === 'ql-sugg-pick') {
+      const q = qlState();
+      const s0 = (ui.qlSugg || [])[Number(btn.dataset.k)];
+      if (!s0) return;
+      q.items.push(Object.assign({}, s0.item));
+      q.text = '';
+      q.off = null;
+      const ta = document.getElementById('ql-text');
+      if (ta) ta.value = '';
+      render();
+      return;
+    }
+    if (action === 'ql-past-log') {
+      const s0 = (ui.qlSugg || [])[Number(btn.dataset.k)];
+      if (!s0) return;
+      const rows = Store.addFoodLog(btn.dataset.date || ui.nutritionDate || E.todayISO(), [Object.assign({}, s0.item)]);
+      haptic(14);
+      if (rows[0]) toastUndo('נוסף: ' + String(rows[0].name || rows[0].label).replace(/\s*·.*$/, ''), function () { Store.removeFoodLog(rows[0].id); });
+      return;
+    }
     if (action === 'ql-code-go') {
       const q = qlState();
       const el = document.getElementById('ql-code');
       q.code = el ? el.value : q.code;
       const ta = document.getElementById('ql-text');
       if (ta) q.text = ta.value;
-      toast('מחפש…');
-      root.FitFood.lookupBarcode(q.code).then(function (item) {
-        if (!item) { toast('הברקוד לא נמצא במאגר'); return; }
-        item.fromCode = true;
-        q.items.push(item);
-        q.code = '';
-        render();
-      }).catch(function () { toast('המאגר לא זמין כרגע'); });
+      const code = String(q.code || '').replace(/\D/g, '');
+      if (!root.FitFood.validBarcode(code)) { toast('ברקוד לא תקין · 8 או 13 ספרות מתחת לפסים'); return; }
+      barcodeToLog(code);
       return;
     }
     if (action === 'ql-add') {
@@ -5195,9 +5421,9 @@
       const src = (Store.getState().foodLog || []).find(function (r) { return r.id === btn.dataset.id; });
       if (!src) return;
       const name = src.label || src.name;
-      if (Store.listFoods().some(function (f) { return f.name === name; })) { toast('כבר בקבועים'); return; }
-      Store.addFood({ name: name, protein: src.protein, calories: src.calories, carbs: src.carbs, fat: src.fat });
-      toast('נשמר בקבועים · לחיצה אחת להוספה');
+      if (Store.findLibrary(src) || Store.listFoods().some(function (f) { return f.name === name; })) { toast('כבר בספרייה'); return; }
+      Store.saveToLibrary(Object.assign({}, src, { name: src.name || name }), { revive: true, uses: 1 });
+      toast('נשמר בספרייה · לחיצה אחת להוספה');
       return;
     }
     // ---------- menu chat + memory card ----------
@@ -5282,6 +5508,30 @@
       }).catch(function () { toast('המאגר לא זמין כרגע · אפשר למלא מהתווית'); });
       return;
     }
+    if (action === 'scan-open') {
+      const target = btn.dataset.target || 'ql';
+      if (target === 'prod') {
+        const d = prodDraft();
+        if (d) readProdForm(d);
+        openScan('prod', { prodProps: ui.modal && ui.modal.props });
+      } else openScan(target);
+      return;
+    }
+    if (action === 'scan-type') { setScanStage('typing'); return; }
+    if (action === 'scan-again') { const p = scanProps(); if (p) setScanStage(root.FitScan && root.FitScan.supported() ? 'camera' : 'unsupported', { code: '' }); return; }
+    if (action === 'scan-retry') { const p = scanProps(); if (p) scanFound(p.code); return; }
+    if (action === 'scan-code-go') {
+      const el = document.getElementById('scan-code');
+      const p = scanProps();
+      if (!p) return;
+      p.stage = 'typing';
+      scanFound(el ? el.value : '');
+      return;
+    }
+    if (action === 'prod-new') {
+      openModal('add-product', { draft: { name: btn.dataset.name || '', un: 'מנה', g: '', k: '', p: '', c: '', f: '', kind: '', code: btn.dataset.code || '' }, ask: '', then: btn.dataset.then || '' });
+      return;
+    }
     if (action === 'prod-save') {
       const d = prodDraft();
       if (!d) return;
@@ -5289,7 +5539,12 @@
       const food = MCx() ? MCx().addProduct({ name: d.name, un: d.un, g: d.g, k: d.k, p: d.p, c: d.c, f: d.f, code: d.code, tags: d.kind ? [d.kind] : [] }) : null;
       if (!food) { toast('חסר שם או ערך תזונתי (ל-100 גרם)'); return; }
       const ask = ui.modal.props.ask;
+      const then = ui.modal.props.then;
       closeModal();
+      if (then === 'ql') {
+        const row = Store.findLibrary({ fid: food.id }) || Store.findLibrary({ name: food.name });
+        if (row) { qlState().items.push(Store.libraryItem(row)); render(); }
+      }
       if (ask && ui.menuChat) { ui.mcDraft = ask; render(); }
       toast('נוסף למוצרים שלי' + (ask && ui.menuChat ? ' · שלח שוב את הבקשה' : ''));
       return;
@@ -5345,8 +5600,12 @@
       return;
     }
     if (action === 'use-food') {
-      const food = Store.useFood(btn.dataset.id, btn.dataset.date || ui.nutritionDate || E.todayISO());
-      if (food) toast('נוסף: ' + food.name);
+      // v54: a row in the day's log (visible, deletable), with undo
+      const food = Store.getFood(btn.dataset.id);
+      if (!food) return;
+      const rows = Store.addFoodLog(btn.dataset.date || ui.nutritionDate || E.todayISO(), [Store.libraryItem(food)]);
+      haptic(14);
+      if (rows[0]) toastUndo('נוסף: ' + food.name, function () { Store.removeFoodLog(rows[0].id); });
       return;
     }
     if (action === 'edit-food') {
@@ -5364,6 +5623,13 @@
         carbs: (document.getElementById('food-carbs') || {}).value,
         fat: (document.getElementById('food-fat') || {}).value
       };
+      // v54: the serving weight (optional) → per-100 g values follow
+      const g = Math.round(Number((document.getElementById('food-grams') || {}).value) || 0);
+      if (g > 0) {
+        const per = function (v) { return Math.round((Number(v) || 0) / g * 1000) / 10; };
+        payload.grams = g;
+        payload.per100 = { k: Math.round(payload.calories / g * 100), p: per(payload.protein), c: per(payload.carbs), f: per(payload.fat) };
+      } else { payload.grams = 0; payload.per100 = null; }
       const existing = ui.modal && ui.modal.props && ui.modal.props.food && ui.modal.props.food.id;
       if (existing) Store.updateFood(existing, payload);
       else Store.addFood(payload);
@@ -5899,6 +6165,8 @@
     window.addEventListener('pagehide', function () { commitPendingUndo(); });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') commitPendingUndo();
+      // v54: never leave the camera on in the background
+      if (document.visibilityState === 'hidden' && ui.scanCtl) { const p = scanProps(); if (p && p.stage === 'camera') setScanStage('paused'); else stopScan(); }
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && ui.cardio && ui.cardio.running) {
@@ -5970,7 +6238,12 @@
         if (st) st.textContent = dirty ? 'לא נשמר' : 'נשמר';
         return;
       }
-      if (el && el.id === 'ql-text') { qlState().text = el.value; return; }
+      if (el && el.id === 'ql-text') {
+        qlState().text = el.value;
+        clearTimeout(ui.qlSuggTimer);
+        ui.qlSuggTimer = setTimeout(refreshQlSugg, 120);
+        return;
+      }
       if (el && el.id === 'ql-code') { qlState().code = el.value; return; }
       if (el && el.id === 'swap-query') {
         ui.swapQuery = el.value;

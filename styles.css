@@ -2658,3 +2658,24 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
 .prod-grid .field input, .prod-grid .field select { width: 100%; min-height: 44px; box-sizing: border-box; }
 .prod-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; font-size: 0.86rem; }
 .prod-row .linkish { min-height: 44px; }
+
+/* v54: food search suggestions, library, camera scanner */
+.ql-head-btns { display: flex; align-items: center; gap: 6px; }
+.ql-head-btns .btn.tiny, .ql-head-btns .linkish { min-height: 44px; }
+.ql-sugg { margin-top: 8px; }
+.ql-sec { margin: 10px 0 4px; font-size: 0.76rem; font-weight: 700; color: var(--text-muted); }
+.ql-sugg .list-item { min-height: 48px; }
+.ql-sugg .badge-mini { font-size: 0.68rem; font-weight: 600; color: var(--text-dim); }
+.ql-off-btn { margin-top: 8px; min-height: 44px; width: 100%; }
+.off-attr { margin-top: 6px; font-size: 0.7rem; }
+.ql-past { margin-top: 10px; }
+.scan-view { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; inset: 30% 10%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 10px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); }
+.scan-hint { position: absolute; bottom: 8px; left: 0; right: 0; margin: 0; text-align: center; color: #fff; font-size: 0.82rem; text-shadow: 0 1px 2px #000; }
+.scan-status { font-size: 0.95rem; line-height: 1.5; margin: 6px 0 14px; }
+.scan-err { background: var(--surface-2, rgba(0,0,0,0.04)); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.scan-err h3 { margin: 0 0 4px; font-size: 1rem; }
+.scan-err p { margin: 0; font-size: 0.86rem; line-height: 1.5; }
+.scan-sheet .btn.wide { margin-top: 8px; min-height: 44px; }
+.prod-code .btn + .btn { margin-inline-start: 0; }

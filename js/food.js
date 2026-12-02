@@ -67,7 +67,7 @@
     { id: 'ricecake', name: 'פריכית אורז', al: ['פריכית', 'פריכיות', 'פריכיות אורז', 'פריכית אורז'], k: 387, p: 8, c: 81, f: 2.8, u: { n: 'פריכית', p: 'פריכיות', g: 9 }, b: 27, mn: 18, mx: 54, st: 9, roles: ['bc'], tags: [], src: 'USDA' },
     // v53: a named product (Hazi asked for it by name); per 100 g from the
     // Energy label / Open Food Facts 7290110560317, a 30 g bag
-    { id: 'energytri', name: 'פריכיות משולשות אנרג׳י', al: ["פריכיות אנרג'י", "פריכיות אנרג'י משולשות", "פריכיות משולשות אנרג'י", 'פריכיות משולשות', 'פריכית משולשת', "משולשות אנרג'י", "אנרג'י משולשות", "פריכיות משולשות מלח ים", 'פריכיות אנרגיה', 'פריכיות אנרגיה משולשות'], k: 444, p: 14.9, c: 65, f: 12.1, u: { n: 'שקית', p: 'שקיות', g: 30 }, units: { bag: 30 }, b: 30, mn: 30, mx: 60, st: 30, roles: ['bc'], tags: [], brand: true, src: "תווית אנרג'י (OFF 7290110560317)" },
+    { id: 'energytri', name: 'פריכיות משולשות אנרג׳י', al: ["פריכיות אנרג'י", "פריכיות אנרג'י משולשות", "פריכיות משולשות אנרג'י", 'פריכיות משולשות', 'פריכית משולשת', "משולשות אנרג'י", "אנרג'י משולשות", "פריכיות משולשות מלח ים", 'פריכיות אנרגיה', 'פריכיות אנרגיה משולשות'], k: 444, p: 14.9, c: 65, f: 12.1, u: { n: 'שקית', p: 'שקיות', g: 30 }, units: { bag: 30 }, b: 30, mn: 30, mx: 60, st: 30, roles: ['bc'], tags: [], brand: true, code: '7290110560317', src: "תווית אנרג'י (OFF 7290110560317)" },
     { id: 'oats', name: 'שיבולת שועל', al: ['שיבולת שועל', 'קוואקר', 'דייסת שיבולת שועל', 'דייסה', 'אוטמיל', 'פתיתי שיבולת שועל'], k: 379, p: 13.2, c: 67.7, f: 6.5, u: { n: 'כף', p: 'כפות', g: 10 }, units: { cup: 80, tbsp: 10 }, b: 50, mn: 30, mx: 100, st: 10, roles: ['bc'], tags: [], src: 'USDA' },
     { id: 'granola', name: 'גרנולה', al: ['גרנולה'], k: 471, p: 10, c: 64, f: 20, u: { n: 'כף', p: 'כפות', g: 12 }, units: { cup: 110, tbsp: 12 }, b: 36, mn: 24, mx: 72, st: 12, roles: [], tags: ['gluten'], src: 'USDA' },
     { id: 'cornflakes', name: 'קורנפלקס', al: ['קורנפלקס', 'דגני בוקר', 'צ׳יריוס', 'כריות'], k: 357, p: 7.5, c: 84, f: 0.4, units: { cup: 30 }, b: 40, mn: 30, mx: 80, st: 10, roles: [], tags: [], src: 'USDA' },
@@ -445,22 +445,48 @@
   const OFF_IL = 'https://il.openfoodfacts.org';
   const OFF_FIELDS = 'code,product_name,product_name_he,brands,nutriments,serving_quantity';
 
+  const OFF_UA = 'FitTracker/54 (github heziYaffe)';
+  const OFF_SEARCH = 'https://search.openfoodfacts.org/search';
+
+  // v54: labels with impossible numbers (kcal far from 4p+4c+9f) are dropped
+  function plausible(per100) {
+    const k = Number(per100.k), p = Number(per100.p), c = Number(per100.c), f = Number(per100.f);
+    if (!(k >= 0) || k > 950 || p < 0 || c < 0 || f < 0 || p > 100 || c > 100 || f > 100 || p + c + f > 105) return false;
+    const est = 4 * p + 4 * c + 9 * f;
+    if (k < 15 && est < 25) return true;            // water, diet drinks, spices
+    return Math.abs(k - est) <= 0.3 * Math.max(k, est);
+  }
+  // a guess at kashrut type from the name (OFF has no reliable field)
+  function tagsFromName(name) {
+    const n = String(name || '').toLowerCase();
+    const t = [];
+    if (/חלב(?!ון)|גבינ|יוגורט|קוטג|שמנת|מעדן|חמאה|שוקו(?!לד)|לבן|דנונה|יופלה|milk|cheese|yog|dairy|cream/.test(n) && !/סויה|שקדים|שיבולת|אורז|קוקוס|soy|almond|oat/.test(n)) t.push('dairy');
+    if (/עוף|בקר|הודו|נקניק|שניצל|קבב|פסטרמה|סלמי|המבורגר|chicken|beef|turkey|salami/.test(n)) t.push('meat');
+    if (/טונה|סלמון|דג|סרדינ|tuna|salmon|fish/.test(n)) t.push('fish');
+    return t;
+  }
   function offItem(p) {
     if (!p) return null;
     const n = p.nutriments || {};
-    const kcal = Number(n['energy-kcal_100g']);
-    if (!Number.isFinite(kcal)) return null;
-    const per100 = { k: kcal, p: Number(n.proteins_100g) || 0, c: Number(n.carbohydrates_100g) || 0, f: Number(n.fat_100g) || 0 };
+    let kcal = Number(n['energy-kcal_100g']);
+    if (!Number.isFinite(kcal) && Number.isFinite(Number(n.energy_100g))) kcal = Math.round(Number(n.energy_100g) / 4.184);
+    if (!Number.isFinite(kcal) || n.proteins_100g == null) return null;
+    const r1 = function (v) { return Math.round((Number(v) || 0) * 10) / 10; };
+    const per100 = { k: Math.round(kcal), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g) };
+    if (!plausible(per100)) return null;
     const srv = Number(p.serving_quantity);
     const grams = Number.isFinite(srv) && srv >= 5 && srv <= 600 ? Math.round(srv) : 100;
     const name = String(p.product_name_he || p.product_name || '').trim() || 'מוצר';
-    const brand = String(p.brands || '').split(',')[0].trim();
+    const brands = Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(',');
+    const brand = String(brands[0] || '').replace(/^[a-z]{2}:/, '').trim();
+    const full = name + (brand && name.indexOf(brand) < 0 && brand.toLowerCase() !== name.toLowerCase() ? ' (' + brand + ')' : '');
     const m = macros(per100, grams);
     return {
-      name: name + (brand && name.indexOf(brand) < 0 ? ' (' + brand + ')' : ''),
-      label: name + ' · ' + grams + ' ג׳',
+      name: full,
+      label: full + ' · ' + grams + ' ג׳',
       grams: grams, per100: per100, code: p.code || '',
       calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat,
+      tags: tagsFromName(name + ' ' + brand),
       source: 'Open Food Facts'
     };
   }
@@ -469,16 +495,16 @@
 
   // OFF's error pages (503/429) carry no CORS header, so the browser reports
   // them as network errors; retry those a couple of times.
-  function getJSON(url, tries) {
+  function getJSON(url, tries, opts) {
     tries = tries || 2;
-    return fetch(url).then(function (res) {
+    return fetch(url, opts).then(function (res) {
       if ((res.status === 503 || res.status === 429 || res.status === 502) && tries > 1) {
-        return wait(1200).then(function () { return getJSON(url, tries - 1); });
+        return wait(1200).then(function () { return getJSON(url, tries - 1, opts); });
       }
       if (!res.ok && res.status !== 404) throw new Error('http ' + res.status);
       return res.json();
     }, function (err) {
-      if (tries > 1) return wait(1200).then(function () { return getJSON(url, tries - 1); });
+      if (tries > 1) return wait(1200).then(function () { return getJSON(url, tries - 1, opts); });
       throw err;
     });
   }
@@ -491,20 +517,66 @@
     });
   }
 
-  // World catalogue (has the Hebrew names of Israeli products); the Israeli
-  // mirror is a fallback when the main search is busy.
+  // v54: the search service (search-a-licious; CORS, Hebrew + English names).
+  // Its index often lacks nutriments → the first few hits are filled from the
+  // product API. Falls back to the old search endpoint.
+  const searchCache = {};
+  function productByCode(code) {
+    return getJSON(OFF + '/api/v2/product/' + code + '.json?fields=' + OFF_FIELDS, 2, { headers: { 'X-User-Agent': OFF_UA } })
+      .then(function (d) { return d && d.status === 1 ? d.product : null; });
+  }
+  function searchNew(q) {
+    const body = JSON.stringify({ q: q, langs: ['he', 'en'], page_size: 12, fields: OFF_FIELDS.split(',') });
+    return getJSON(OFF_SEARCH, 1, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (d) {
+      const hits = ((d && d.hits) || []).filter(function (h) { return h && h.code && (h.product_name_he || h.product_name); });
+      let fills = 0;
+      return Promise.all(hits.slice(0, 10).map(function (h) {
+        const it = offItem(h);
+        if (it) return it;
+        if (fills >= 4) return null;
+        fills++;
+        return productByCode(h.code).then(function (p) { return p ? offItem(Object.assign({}, h, p)) : null; }, function () { return null; });
+      })).then(function (list) {
+        const seen = {};
+        return list.filter(function (it) {
+          if (!it) return false;
+          const k = it.name + '|' + it.grams + '|' + it.per100.k;
+          if (seen[k]) return false;
+          seen[k] = 1;
+          return true;
+        }).slice(0, 8);
+      });
+    });
+  }
   function searchProducts(q) {
-    return searchOn(OFF, q).then(function (list) {
-      return list.length ? list : searchOn(OFF_IL, q);
-    }, function () { return searchOn(OFF_IL, q); });
+    q = String(q || '').trim();
+    if (!q) return Promise.resolve([]);
+    if (searchCache[q]) return Promise.resolve(searchCache[q]);
+    return searchNew(q).then(function (list) {
+      return list.length ? list : searchOn(OFF, q).catch(function () { return []; });
+    }, function () {
+      return searchOn(OFF, q).then(function (list) { return list.length ? list : searchOn(OFF_IL, q); }, function () { return searchOn(OFF_IL, q); });
+    }).then(function (list) { if (list.length) searchCache[q] = list; return list; });
   }
 
+  // a typed or scanned barcode → { item } | { found:false } (null for a bad code)
   function lookupBarcode(code) {
     const c = String(code || '').replace(/\D/g, '');
     if (c.length < 6) return Promise.resolve(null);
-    return getJSON(OFF + '/api/v2/product/' + c + '.json?fields=' + OFF_FIELDS, 2).then(function (d) {
-      return d && d.status === 1 ? offItem(d.product) : null;
+    return productByCode(c).then(function (p) {
+      const it = p ? offItem(p) : null;
+      if (it && !it.code) it.code = c;
+      return it;
     });
+  }
+  function validBarcode(code) {
+    const c = String(code || '').replace(/\D/g, '');
+    if (!/^(\d{8}|\d{12}|\d{13})$/.test(c)) return false;
+    const d = c.split('').map(Number);
+    const check = d.pop();
+    let sum = 0;
+    d.reverse().forEach(function (x, i) { sum += x * (i % 2 === 0 ? 3 : 1); });
+    return (10 - sum % 10) % 10 === check;
   }
 
   // ---------- Menu builder ----------
@@ -957,11 +1029,13 @@
   // The foods the model may pick from: menu foods (with a role) that these
   // prefs allow. Disliked/excluded foods are never even shown to the model.
   function catalog(prefs) {
-    const list = prefs ? choosable().filter(function (f) { return allowed(f, prefs); }) : DB;
+    // v54: all library foods are known to the log; the best 30 go to the model
+    const list = (prefs ? choosable().filter(function (f) { return allowed(f, prefs); }) : DB)
+      .filter(function (f) { return !f.custom || !(f.rank >= CUSTOM_IN_CATALOG); });
     return list.map(function (f) {
       const c = COOK[f.id];
       return {
-        id: f.id, name: f.name, roles: (f.roles || []).slice(), tags: (f.tags || []).slice(),
+        id: f.id, name: f.custom ? f.name.slice(0, 33) + ' (שלי)' : f.name, roles: (f.roles || []).slice(), tags: (f.tags || []).slice(),
         per100: { kcal: f.k, protein: f.p, carbs: f.c, fat: f.f },
         min: f.mn, max: f.mx, state: c ? (c.base === 'cooked' ? 'מבושל' : 'יבש') : ''
       };
@@ -1079,7 +1153,7 @@
     if (k == null || p == null || c == null || f == null) return null;
     const g = Math.round(num(spec.g, 1, 1000) || 100);
     const name = String(spec.name).replace(/\s+/g, ' ').trim().slice(0, 60);
-    const id = /^c_[a-z0-9]{2,24}$/.test(String(spec.id || '')) ? spec.id : 'c_' + (spec.code ? String(spec.code).replace(/\D/g, '').slice(-13) : hashId(name));
+    const id = /^(c_[a-z0-9]{2,24}|lib:[A-Za-z0-9_]{2,40})$/.test(String(spec.id || '')) ? spec.id : 'c_' + (spec.code ? String(spec.code).replace(/\D/g, '').slice(-13) : hashId(name));
     const un = String(spec.un || '').trim().slice(0, 12) || 'מנה';
     const roles = Array.isArray(spec.roles) && spec.roles.some(function (r) { return ROLE_NAMES[r]; })
       ? spec.roles.filter(function (r) { return ROLE_NAMES[r]; }) : guessRoles(k, p, c, f);
@@ -1087,7 +1161,7 @@
     return {
       id: id, name: name, al: (spec.al || []).map(String).filter(Boolean).slice(0, 8), k: k, p: p, c: c, f: f,
       u: { n: un, p: un, g: g }, b: g, mn: g, mx: g * 3, st: g, roles: roles, tags: tags,
-      custom: true, code: spec.code ? String(spec.code) : '', src: String(spec.src || (spec.code ? 'Open Food Facts ' + spec.code : 'תווית (הוזן ידנית)'))
+      custom: true, lib: spec.lib || '', code: spec.code ? String(spec.code) : '', src: String(spec.src || (spec.code ? 'Open Food Facts ' + spec.code : 'תווית (הוזן ידנית)'))
     };
   }
   function hashId(t) {
@@ -1100,6 +1174,7 @@
     return { id: food.id, name: food.name, al: food.al || [], k: food.k, p: food.p, c: food.c, f: food.f, g: food.u.g, un: food.u.n, roles: food.roles, tags: food.tags, code: food.code || '', src: food.src };
   }
   let customIds = [];
+  const CUSTOM_IN_CATALOG = 30;
   function setCustomFoods(list) {
     // drop the old ones
     if (customIds.length) {
@@ -1109,12 +1184,16 @@
       for (let i = ALIASES.length - 1; i >= 0; i--) if (old[ALIASES[i].id]) ALIASES.splice(i, 1);
     }
     customIds = [];
-    (Array.isArray(list) ? list : []).slice(0, 40).forEach(function (spec) {
+    (Array.isArray(list) ? list : []).slice(0, 300).forEach(function (spec, i) {
       const food = customFood(spec);
       if (!food || byId[food.id]) return;
+      food.rank = i;
       DB.push(food);
       byId[food.id] = food;
-      indexAliases(food);
+      // v54: a library name that is already a table alias («חזה עוף») stays
+      // the table food for logging; the product is still in the catalog
+      const own = bare(food.name);
+      if (!ALIASES.some(function (a) { return a.a === own; })) indexAliases(food);
       customIds.push(food.id);
     });
     ALIASES.sort(function (x, y) { return y.a.length - x.a.length; });
@@ -1162,6 +1241,31 @@
     if (!best && words[i].length > 3 && /^[הבלומש]/.test(words[i])) { tryWith(words[i].slice(1)); if (best) best.strip = true; }
     return best;
   }
+  // v54: a table food with this barcode (the user's named products)
+  function foodByCode(code) {
+    const c = String(code || '');
+    const f = c ? DB.find(function (x) { return x.code === c && !x.custom; }) : null;
+    return f ? itemFor(f, (f.u && f.u.g) || f.b || 100) : null;
+  }
+  // v54: foods in the built-in table whose name/alias contains the text
+  // (for the search suggestions); the usual portion.
+  function searchLocal(text, limit) {
+    const t = bare(text);
+    if (t.length < 2) return [];
+    const seen = {};
+    const out = [];
+    ALIASES.slice().sort(function (a, b) {
+      const pa = a.a.indexOf(t), pb = b.a.indexOf(t);
+      return (pa === 0 ? 0 : 1) - (pb === 0 ? 0 : 1) || a.a.length - b.a.length;
+    }).forEach(function (a) {
+      if (out.length >= (limit || 4) || seen[a.id] || a.a.indexOf(t) < 0) return;
+      const f = byId[a.id];
+      if (!f || f.custom) return;
+      seen[a.id] = 1;
+      out.push(itemFor(f, f.b || 100));
+    });
+    return out;
+  }
   // A menu item switched to another food at about the same calories
   function swapTo(item, id) {
     const food = byId[id];
@@ -1198,7 +1302,7 @@
     DB: DB, byId: byId, norm: norm, splitSegments: splitSegments, matchFood: matchFood,
     parse: parse, parseAsync: parseAsync, parseSegment: parseSegment, registerResolver: registerResolver,
     itemFor: itemFor, rescale: rescale, totals: totals, macros: macros, portionLabel: portionLabel,
-    searchProducts: searchProducts, lookupBarcode: lookupBarcode, offItem: offItem,
+    searchProducts: searchProducts, lookupBarcode: lookupBarcode, offItem: offItem, plausible: plausible, validBarcode: validBarcode, tagsFromName: tagsFromName,
     buildMenu: buildMenu, swapOptions: swapOptions, estimateCalories: estimateCalories,
     EXCLUDE_OPTIONS: EXCLUDE_OPTIONS, choosable: choosable, unitGrams: unitGrams,
     parseFoodText: parseFoodText, setTextProvider: setTextProvider, resolveSpec: resolveSpec,
@@ -1206,7 +1310,7 @@
     slotsFor: slotsFor, blockedIds: blockedIds, fitPortions: fitPortions, sumMacros: sumMacros, textExcludes: textExcludes, dishName: dishName, mentionsBlocked: mentionsBlocked, extractDislikes: extractDislikes, termIds: termIds,
     COOK: COOK, cookInfo: cookInfo, cookAlt: cookAlt, cookStateOf: cookStateOf,
     hasTextProvider: function () { return !!textProvider; },
-    setCustomFoods: setCustomFoods, customFoods: customFoods, customFood: customFood, customSpec: customSpec, specFromProduct: specFromProduct, namedProducts: namedProducts, swapTo: swapTo
+    setCustomFoods: setCustomFoods, customFoods: customFoods, customFood: customFood, customSpec: customSpec, specFromProduct: specFromProduct, namedProducts: namedProducts, swapTo: swapTo, searchLocal: searchLocal, foodByCode: foodByCode
   };
   root.FitFood = FitFood;
   if (typeof module !== 'undefined' && module.exports) module.exports = FitFood;

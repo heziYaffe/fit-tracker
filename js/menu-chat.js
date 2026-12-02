@@ -187,16 +187,31 @@
     return true;
   }
 
-  // ---------- v53: the user's own products ----------
-  function productList(state) {
-    const set = ((state || S().getState()) || {}).settings || {};
-    return Array.isArray(set.customFoods) ? set.customFoods : [];
+  // ---------- the user's own products (v53) = the food library (v54) ----------
+  // Library foods with a known serving weight are table foods for the log;
+  // the best 30 (by uses/recency; foods in the saved menu first) also go to the chat catalog with their per-100 g values; ids are «lib:<row id>»
+  // (v53 products keep their «c_…» id so saved menus still resolve).
+  function libSpecs() {
+    const St = S();
+    if (St.migrateCustomFoods) St.migrateCustomFoods();
+    return (St.listFoods ? St.listFoods() : []).filter(function (f) { return !f.dbId && Number(f.grams) > 0 && (f.per100 || Number(f.calories) > 0); })
+      .slice(0, 300).map(function (f) {
+        const it = St.libraryItem(f);
+        return { id: f.fid || ('lib:' + f.id), lib: f.id, name: f.name, k: it.per100.k, p: it.per100.p, c: it.per100.c, f: it.per100.f, g: f.grams, un: f.unit || '', tags: f.tags || (F().tagsFromName ? F().tagsFromName(f.name) : []), code: f.code || '' };
+      });
+  }
+  function libSpecsMenuFirst() {
+    const list = libSpecs();
+    const m = savedMenu();
+    const inMenu = {};
+    ((m && m.meals) || []).forEach(function (meal) { (meal.foods || []).forEach(function (f) { if (f.dbId) inMenu[f.dbId] = 1; }); });
+    return list.filter(function (x) { return inMenu[x.id]; }).concat(list.filter(function (x) { return !inMenu[x.id]; }));
   }
   let customSig = null;
-  function syncCustom(state) {
+  function syncCustom() {
     const Fd = F();
-    if (!Fd || !Fd.setCustomFoods) return;
-    const list = productList(state);
+    if (!Fd || !Fd.setCustomFoods || !S().listFoods) return;
+    const list = libSpecsMenuFirst();
     const sig = JSON.stringify(list);
     if (sig === customSig) return;
     customSig = sig;
@@ -206,20 +221,19 @@
     const Fd = F();
     const food = Fd.customFood(spec);
     if (!food) return null;
-    if (Fd.byId[food.id] && !Fd.byId[food.id].custom) return null;
-    const list = productList().filter(function (x) { return Fd.customFood(x) && Fd.customFood(x).id !== food.id; });
-    list.push(Fd.customSpec(food));
-    S().updateSettings({ customFoods: list.slice(-40) });
+    const row = S().saveToLibrary({ name: food.name, grams: food.u.g, per100: { k: food.k, p: food.p, c: food.c, f: food.f }, code: food.code || '',
+      unit: spec.un || '', tags: food.tags, source: spec.code ? 'Open Food Facts' : 'label' }, { revive: true, name: true });
+    if (!row) return null;
+    if (!row.fid) { row.fid = 'lib:' + row.id; S().updateFood(row.id, { fid: row.fid }); }
+    if (!row.lastUsedAt) S().updateFood(row.id, { lastUsedAt: new Date().toISOString() });
     syncCustom();
     notify();
-    return Fd.byId[food.id] || food;
+    return Fd.byId[row.fid] || food;
   }
   function removeProduct(id) {
-    const Fd = F();
-    const list = productList();
-    const next = list.filter(function (x) { const f = Fd.customFood(x); return !f || f.id !== id; });
-    if (next.length === list.length) return false;
-    S().updateSettings({ customFoods: next });
+    const row = (S().listFoods() || []).find(function (f) { return f.fid === id || f.id === id; });
+    if (!row) return false;
+    S().deleteFood(row.id);
     syncCustom();
     notify();
     return true;

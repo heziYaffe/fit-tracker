@@ -43,8 +43,8 @@ assert(F.namedProducts('בטונה סטארקיסט')[0].phrase === 'טונה ס
 // ---- «המוצרים שלי» ----
 Store.updateSettings({ dailyProteinTarget: 160, dailyCalorieTarget: 2400 });
 const prod = MC.addProduct({ name: 'טונה סטארקיסט', k: 120, p: 26, c: 0, f: 1.5, g: 112, un: 'קופסה', tags: [] });
-assert(prod && /^c_/.test(prod.id) && prod.custom && prod.roles.indexOf('bp') >= 0, 'custom product with guessed roles: ' + JSON.stringify(prod && prod.roles));
-assert(Store.getState().settings.customFoods.length === 1, 'saved in settings (syncs)');
+assert(prod && /^lib:/.test(prod.id) && prod.custom && prod.roles.indexOf('bp') >= 0, 'custom product with guessed roles: ' + JSON.stringify(prod && prod.roles));
+assert(Store.listFoods().some(f => f.fid === prod.id && f.grams === 112 && f.per100.k === 120), 'saved in the food library (v54; syncs)');
 assert(F.matchFood('טונה סטארקיסט').id === prod.id && F.matchFood('טונה').id === 'tuna', 'log matching knows it');
 assert(F.catalog({}).some(c => c.id === prod.id), 'custom product in the catalog');
 const spec = F.menuFromSpec({ meals: [{ name: 'צהריים', time: '13:00', foods: [{ dbId: prod.id, grams: 112 }, { dbId: 'rice', grams: 200 }] }] }, { protein: 40, calories: 600 });

@@ -1,5 +1,5 @@
 /* פיט — service worker */
-const CACHE = 'fit-tracker-v53';
+const CACHE = 'fit-tracker-v54';
 const ASSETS = [
   './',
   './index.html',
@@ -24,6 +24,7 @@ const ASSETS = [
   './js/food.js',
   './js/ai.js',
   './js/menu-chat.js',
+  './js/scan.js',
   './js/avatar-model.js',
   './js/avatar.js',
   './js/avatar3d.js',
