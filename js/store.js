@@ -389,7 +389,9 @@
       foods: foods,
       templates: Array.isArray(raw.templates) ? raw.templates.map(normalizeTemplate) : [],
       menus: Array.isArray(raw.menus) ? raw.menus.map(normalizeMenu) : [],
-      dayMenus: Array.isArray(raw.dayMenus) ? raw.dayMenus : [],
+      // v55: day menus get a stable id (one per date) so cloud sync keeps them;
+      // before, rows without an id were dropped by every sync (eaten marks lost)
+      dayMenus: Array.isArray(raw.dayMenus) ? raw.dayMenus.filter(function (d) { return d && d.date; }).map(function (d) { if (!d.id) d.id = 'day_' + d.date; return d; }) : [],
       measures: Array.isArray(raw.measures) ? raw.measures.map(normalizeMeasureRow) : [],
       exercises: normalizeExerciseList(raw.exercises),
       substitutions: normalizeSubstitutions(raw.substitutions),
@@ -744,7 +746,8 @@
     if (!it) return '';
     if (it.code) return 'code:' + String(it.code);
     if (it.dbId && /^(lib:|c_)/.test(it.dbId)) return 'fid:' + it.dbId;
-    if (it.dbId) return 'db:' + it.dbId + ':' + Math.round(Number(it.grams) || 0);
+    // v55: a table food is one food at any amount (2 eggs = 3 eggs)
+    if (it.dbId) return 'db:' + it.dbId;
     return 'name:' + normName(it.label || it.name);
   }
   function findLibrary(it, all) {
@@ -754,7 +757,12 @@
     const fid = it.fid || (it.dbId && /^(lib:|c_)/.test(it.dbId) ? it.dbId : '');
     if (fid) { const r = list.find(function (f) { return f.fid === fid; }); if (r) return r; }
     if (it.code) { const r = list.find(function (f) { return f.code && f.code === String(it.code); }); if (r) return r; }
-    if (it.dbId && !fid) { const r = list.find(function (f) { return f.dbId === it.dbId && Math.round(Number(f.grams) || 0) === Math.round(Number(it.grams) || 0); }); if (r) return r; }
+    if (it.dbId && !fid) {
+      const same = list.filter(function (f) { return f.dbId === it.dbId; });
+      const g = Math.round(Number(it.grams) || 0);
+      const r = same.find(function (f) { return !f.deletedAt && Math.round(Number(f.grams) || 0) === g; }) || same.find(function (f) { return !f.deletedAt; }) || same[0];
+      if (r) return r;
+    }
     const n = normName(it.label || it.name);
     return n ? list.find(function (f) { return !f.code && !f.dbId && normName(f.name) === n; }) || null : null;
   }
@@ -788,12 +796,101 @@
     commit();
     return row;
   }
+  function per100Of(it) {
+    const p = cleanPer100(it && it.per100);
+    if (p) return p;
+    const g = Number(it && it.grams) || 0, k = Number(it && it.calories) || 0;
+    if (!(g > 0) || !(k > 0)) return null;
+    return { k: Math.round(k / g * 100), p: num1((Number(it.protein) || 0) / g * 100), c: num1((Number(it.carbs) || 0) / g * 100), f: num1((Number(it.fat) || 0) / g * 100) };
+  }
+  // the serving values follow per100 × grams
+  function setServing(row, grams) {
+    const g = Math.round(Number(grams) || 0);
+    const p = per100Of(row);
+    if (!(g > 0)) return row;
+    row.grams = g;
+    if (p) {
+      row.per100 = p;
+      row.calories = Math.round(p.k * g / 100);
+      row.protein = num1(p.p * g / 100);
+      row.carbs = num1(p.c * g / 100);
+      row.fat = num1(p.f * g / 100);
+    }
+    return row;
+  }
+  // v55: edit a library food (name, per-100 g values, serving weight/unit)
+  function editLibraryFood(id, patch) {
+    const row = getFood(id);
+    if (!row || !patch) return null;
+    if (patch.name != null && String(patch.name).trim()) row.name = normName(patch.name).slice(0, 60);
+    if (patch.unit != null) row.unit = String(patch.unit || '').trim().slice(0, 12);
+    const p = cleanPer100(patch.per100);
+    if (p) row.per100 = p;
+    if (Array.isArray(patch.tags)) row.tags = patch.tags.slice(0, 4);
+    if (patch.code != null && /^\d{6,14}$/.test(String(patch.code))) row.code = String(patch.code);
+    const g = Math.round(Number(patch.grams) || 0) || Math.round(Number(row.grams) || 0) || 100;
+    setServing(row, g);
+    if (!row.fid && row.grams && row.per100 && !row.dbId) row.fid = 'lib:' + row.id;
+    row.edited = true;
+    touch(row);
+    commit();
+    return row;
+  }
+  // v55: one row per table food. v54 kept «2 ביצים» and «3 ביצים» apart;
+  // merge them (uses add up, the latest amount stays). Idempotent.
+  function mergeDupFoods() {
+    const groups = {};
+    liveFoods().forEach(function (f) {
+      if (!f.dbId || /^(lib:|c_)/.test(f.dbId) || f.code) return;
+      (groups[f.dbId] = groups[f.dbId] || []).push(f);
+    });
+    let n = 0;
+    Object.keys(groups).forEach(function (k) {
+      const g = groups[k];
+      if (g.length < 2) return;
+      g.sort(function (a, b) { return (Date.parse(b.lastUsedAt || '') || 0) - (Date.parse(a.lastUsedAt || '') || 0) || (Number(b.uses) || 0) - (Number(a.uses) || 0); });
+      const keep = g[0];
+      g.slice(1).forEach(function (f) {
+        keep.uses = (Number(keep.uses) || 0) + (Number(f.uses) || 0);
+        if (f.starter) keep.starter = true;
+        f.deletedAt = new Date().toISOString();
+        f.mergedInto = keep.id;
+        touch(f);
+        n++;
+      });
+      touch(keep);
+    });
+    if (n) commit();
+    return n;
+  }
+  function tidyLibrary() { return migrateCustomFoods() + mergeDupFoods(); }
+  // v55: tombstones are only needed until every device has seen them; after
+  // a successful sync (or with no account) the ones older than `days` go.
+  function pruneTombstones(days) {
+    const cut = Date.now() - (days || 90) * DAY_MS;
+    let n = 0;
+    ['foods', 'foodLog', 'workouts', 'dayMenus'].forEach(function (col) {
+      const arr = state[col];
+      if (!Array.isArray(arr)) return;
+      const keep = arr.filter(function (r) {
+        const t = r && r.deletedAt ? Date.parse(r.deletedAt) || 0 : 0;
+        if (!t || t >= cut || (col === 'foods' && r.starter)) return true;   // starters would come back as defaults
+        n++;
+        return false;
+      });
+      if (keep.length !== arr.length) state[col] = keep;
+    });
+    if (n) commit();
+    return n;
+  }
+
   // a library row → an item for the log / the "understood" list
   function libraryItem(f) {
     if (!f) return null;
     const g = Number(f.grams) || 0;
     const it = { name: f.name, label: g ? f.name + ' · ' + g + ' ג׳' : f.name, grams: g, calories: Number(f.calories) || 0, protein: Number(f.protein) || 0,
       carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, per100: f.per100 || null, code: f.code || '', dbId: f.dbId || '', source: f.source || 'library', libId: f.id };
+    if (f.unit && g > 0) { it.unit = f.unit; it.servingG = g; }
     if (!it.per100 && g > 0 && it.calories > 0) it.per100 = { k: Math.round(it.calories / g * 100), p: num1(it.protein / g * 100), c: num1(it.carbs / g * 100), f: num1(it.fat / g * 100) };
     return it;
   }
@@ -907,7 +1004,17 @@
   function noteFoodUse(it, row) {
     const lib = findLibrary(Object.assign({}, row, { libId: it.libId, fid: it.fid }));
     const at = new Date().toISOString();
-    if (lib) { lib.uses = (Number(lib.uses) || 0) + 1; lib.lastUsedAt = at; touch(lib); return; }
+    if (lib) {
+      lib.uses = (Number(lib.uses) || 0) + 1;
+      lib.lastUsedAt = at;
+      // v55: a table food keeps the latest amount (one row for 2 or 3 eggs)
+      if (lib.dbId && row.dbId === lib.dbId && Number(row.grams) > 0 && Math.round(Number(row.grams)) !== Math.round(Number(lib.grams) || 0)) {
+        if (!lib.per100) lib.per100 = per100Of(row) || per100Of(lib);
+        setServing(lib, row.grams);
+      }
+      touch(lib);
+      return;
+    }
     if (findLibrary(Object.assign({}, row, { libId: it.libId, fid: it.fid }), true)) return;   // deleted by the user
     const product = !!(row.code || /open food facts/i.test(row.source || '') || it.save);
     const key = foodKeyOf(row);
@@ -927,16 +1034,21 @@
     let next = null;
     if (F && F.rescale && (row.dbId || row.per100 || Number(row.grams) > 0)) next = F.rescale(row, g);
     if (!next) return null;
-    nutritionDelta(row.date, row, -1);
+    // v55: the row first, then one delta. Subtracting the old values first
+    // committed (and re-rendered) mid-way: the grams box lost focus, fired
+    // «change» again, and the day total took the new amount twice.
+    const old = { calories: row.calories, protein: row.protein, carbs: row.carbs, fat: row.fat };
     row.grams = g;
     row.calories = Math.round(Number(next.calories) || 0);
     row.protein = Math.round((Number(next.protein) || 0) * 10) / 10;
     row.carbs = Math.round((Number(next.carbs) || 0) * 10) / 10;
     row.fat = Math.round((Number(next.fat) || 0) * 10) / 10;
     if (next.label) row.label = next.label;
-    nutritionDelta(row.date, row, 1);
     touch(row);
-    commit();
+    nutritionDelta(row.date, {
+      calories: row.calories - (Number(old.calories) || 0), protein: row.protein - (Number(old.protein) || 0),
+      carbs: row.carbs - (Number(old.carbs) || 0), fat: row.fat - (Number(old.fat) || 0)
+    }, 1);
     return row;
   }
 
@@ -948,10 +1060,9 @@
   function removeFoodLog(id) {
     const row = (state.foodLog || []).find(function (r) { return r.id === id && !r.deletedAt; });
     if (!row) return null;
-    nutritionDelta(row.date, row, -1);
     row.deletedAt = new Date().toISOString();
     touch(row);
-    commit();
+    nutritionDelta(row.date, row, -1);
     return row;
   }
 
@@ -1068,13 +1179,14 @@
   }
 
   function getDayMenu(date) {
-    return (state.dayMenus || []).find(function (d) { return d.date === date; }) || null;
+    return (state.dayMenus || []).find(function (d) { return d.date === date && !d.deletedAt; }) || null;
   }
 
   function applyMenuToDate(menuId, date) {
     const menu = getMenu(menuId);
     if (!menu) return null;
     const clone = {
+      id: 'day_' + date,
       date: date,
       menuId: menu.id,
       menuName: menu.name,
@@ -1087,13 +1199,16 @@
       })
     };
     state.dayMenus = (state.dayMenus || []).filter(function (d) { return d.date !== date; });
+    touch(clone);
     state.dayMenus.push(clone);
     commit();
     return clone;
   }
 
   function clearDayMenu(date) {
-    state.dayMenus = (state.dayMenus || []).filter(function (d) { return d.date !== date; });
+    // a tombstone, so another device's copy does not come back on sync
+    const at = new Date().toISOString();
+    (state.dayMenus || []).forEach(function (d) { if (d.date === date && !d.deletedAt) { d.deletedAt = at; d.updatedAt = at; } });
     commit();
   }
 
@@ -1101,6 +1216,7 @@
     const row = getDayMenu(date);
     if (!row) return null;
     Object.assign(row, patch, { date: row.date });
+    touch(row);
     commit();
     return row;
   }
@@ -1124,20 +1240,22 @@
       upsertNutrition(date, patch);
     }
     if (status === 'eaten' && prev !== 'eaten') {
-      applyMealMacros(1);
       meal.status = 'eaten';
-      commit();
+      touch(day);
+      applyMealMacros(1);
       return meal;
     }
     if (status === 'skipped') {
-      if (prev === 'eaten') applyMealMacros(-1);
       meal.status = 'skipped';
+      touch(day);
+      if (prev === 'eaten') applyMealMacros(-1);
       commit();
       return meal;
     }
     if (status === 'pending') {
-      if (prev === 'eaten') applyMealMacros(-1);
       meal.status = 'pending';
+      touch(day);
+      if (prev === 'eaten') applyMealMacros(-1);
       commit();
       return meal;
     }
@@ -1150,6 +1268,7 @@
     const meal = (day.meals || []).find(function (m) { return m.id === mealId; });
     if (!meal) return null;
     Object.assign(meal, patch, { id: meal.id });
+    touch(day);
     commit();
     return meal;
   }
@@ -1167,6 +1286,7 @@
       meal.dish = (root.FitFood && root.FitFood.dishName) ? root.FitFood.dishName(meal.foods) : '';
       meal.prep = '';
     }
+    touch(day);
     commit();
     return meal;
   }
@@ -1280,6 +1400,10 @@
     libraryItem: libraryItem,
     pastPicks: pastPicks,
     migrateCustomFoods: migrateCustomFoods,
+    mergeDupFoods: mergeDupFoods,
+    tidyLibrary: tidyLibrary,
+    pruneTombstones: pruneTombstones,
+    editLibraryFood: editLibraryFood,
     addFoodLog: addFoodLog,
     listFoodLog: listFoodLog,
     removeFoodLog: removeFoodLog,

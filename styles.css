@@ -2679,3 +2679,15 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
 .scan-err p { margin: 0; font-size: 0.86rem; line-height: 1.5; }
 .scan-sheet .btn.wide { margin-top: 8px; min-height: 44px; }
 .prod-code .btn + .btn { margin-inline-start: 0; }
+
+/* v55: serving sizes under a product in «מה אכלת?» */
+.ql-srv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ql-srv-chip { min-height: 40px; font-size: 13px; padding: 4px 10px; }
+.prod-preview:empty { display: none; }
+/* v55: phones: the name and macros get the full width; the controls go under them */
+@media (max-width: 520px) {
+  .ql-item { grid-template-columns: 1fr; gap: 4px; }
+  .ql-item .ql-macros { grid-column: 1; }
+  .ql-item .ql-ctl { grid-column: 1; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; }
+}
+.ql-item .ql-srv { grid-column: 1 / -1; }

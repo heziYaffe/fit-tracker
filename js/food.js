@@ -443,9 +443,9 @@
   // ---------- Open Food Facts (packaged products, barcode) ----------
   const OFF = 'https://world.openfoodfacts.org';
   const OFF_IL = 'https://il.openfoodfacts.org';
-  const OFF_FIELDS = 'code,product_name,product_name_he,brands,nutriments,serving_quantity';
+  const OFF_FIELDS = 'code,product_name,product_name_he,brands,nutriments,serving_quantity,serving_size,quantity';
 
-  const OFF_UA = 'FitTracker/54 (github heziYaffe)';
+  const OFF_UA = 'FitTracker/55 (github heziYaffe)';
   const OFF_SEARCH = 'https://search.openfoodfacts.org/search';
 
   // v54: labels with impossible numbers (kcal far from 4p+4c+9f) are dropped
@@ -465,6 +465,62 @@
     if (/טונה|סלמון|דג|סרדינ|tuna|salmon|fish/.test(n)) t.push('fish');
     return t;
   }
+  // v55: the unit of a label serving («1 שקית (30 גרם)», "1 bar (40 g)")
+  const UNIT_EN = { bar: 'חטיף', piece: 'יחידה', pieces: 'יחידה', unit: 'יחידה', slice: 'פרוסה', slices: 'פרוסה', cup: 'כוס', bag: 'שקית', packet: 'שקית', pack: 'אריזה', sachet: 'שקית', container: 'גביע', pot: 'גביע', bottle: 'בקבוק', can: 'פחית', biscuit: 'ביסקוויט', cookie: 'עוגייה', tablespoon: 'כף', tbsp: 'כף', teaspoon: 'כפית', tsp: 'כפית', serving: 'מנה', portion: 'מנה' };
+  function servingUnit(text) {
+    const t = String(text || '').toLowerCase().replace(/\([^)]*\)/g, ' ');
+    const he = (t.match(/[\u05d0-\u05ea][\u05d0-\u05ea"׳״']*/g) || []).filter(function (w) { return !/^(גרם|גר|ג|ג׳|מל|מ"ל|מ״ל|ליטר|של)$/.test(w); });
+    if (he.length) return he[0].replace(/["׳״']/g, '').slice(0, 12);
+    const en = (t.match(/[a-z]+/g) || []).map(function (w) { return UNIT_EN[w]; }).filter(Boolean);
+    return en[0] || '';
+  }
+  function packGrams(q) {
+    const t = String(q || '').toLowerCase();
+    if (/\d\s*[x×*]\s*\d/.test(t)) return 0;                  // multipacks: the pack is not one serving
+    const m = t.match(/(\d+(?:[.,]\d+)?)\s*(kg|ק"ג|ק״ג|g|gr|גרם|ג׳|ג|ml|מ"ל|מ״ל|מל)/);
+    if (!m) return 0;
+    let g = Number(m[1].replace(',', '.'));
+    if (/^(kg|ק)/.test(m[2])) g *= 1000;
+    return g >= 5 && g <= 2000 ? Math.round(g) : 0;
+  }
+  // the serving sizes to offer for an item: label serving, whole pack, 100 g
+  function servingOptions(it) {
+    if (!it) return [];
+    const out = [];
+    const add = function (g, label) {
+      g = Math.round(Number(g) || 0);
+      if (!(g > 0) || out.some(function (o) { return o.g === g; })) return;
+      out.push({ g: g, label: label });
+    };
+    const unit = it.unit || '';
+    if (Number(it.servingG) > 0 || (unit && Number(it.grams) > 0)) {
+      const g = Number(it.servingG) || Number(it.grams);
+      add(g, '1 ' + (unit || 'מנה'));
+      if (Number(it.packG) > 0) add(it.packG, 'כל האריזה');
+      if (unit && !/אריזה|בקבוק|פחית/.test(unit) && g * 2 <= 600) add(g * 2, '2 × ' + unit);
+    }
+    if (Number(it.packG) > 0) add(it.packG, 'כל האריזה');
+    add(100, '100 ג׳');
+    return out;
+  }
+  // v55: Open Food Facts hits, best first: the name matches the words typed,
+  // Israeli products (barcode 729…) ahead of imports
+  function offScore(it, q) {
+    const n = String(it.name || it.product_name_he || it.product_name || '').toLowerCase().replace(/["'׳״`]/g, '');
+    const qq = String(q || '').toLowerCase().replace(/["'׳״`]/g, '').trim();
+    let s = 0;
+    if (qq && n.indexOf(qq) >= 0) s += 4;
+    if (qq && n.indexOf(qq) === 0) s += 2;
+    qq.split(/\s+/).forEach(function (w) { if (w.length > 1 && n.indexOf(w) >= 0) s += 1; });
+    if (/[\u05d0-\u05ea]/.test(n)) s += 1;
+    if (/^729/.test(String(it.code || ''))) s += 3;
+    return s;
+  }
+  function rankOff(list, q) {
+    return (list || []).map(function (it, i) { return { it: it, i: i, s: offScore(it, q) }; })
+      .sort(function (a, b) { return b.s - a.s || a.i - b.i; })
+      .map(function (x) { return x.it; });
+  }
   function offItem(p) {
     if (!p) return null;
     const n = p.nutriments || {};
@@ -475,7 +531,10 @@
     const per100 = { k: Math.round(kcal), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g) };
     if (!plausible(per100)) return null;
     const srv = Number(p.serving_quantity);
-    const grams = Number.isFinite(srv) && srv >= 5 && srv <= 600 ? Math.round(srv) : 100;
+    const servingG = Number.isFinite(srv) && srv >= 5 && srv <= 600 ? Math.round(srv) : 0;
+    const grams = servingG || 100;
+    const unit = servingG ? servingUnit(p.serving_size) || 'מנה' : '';
+    const packG = packGrams(p.quantity);
     const name = String(p.product_name_he || p.product_name || '').trim() || 'מוצר';
     const brands = Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(',');
     const brand = String(brands[0] || '').replace(/^[a-z]{2}:/, '').trim();
@@ -487,6 +546,7 @@
       grams: grams, per100: per100, code: p.code || '',
       calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat,
       tags: tagsFromName(name + ' ' + brand),
+      servingG: servingG, unit: unit, packG: packG && packG !== grams ? packG : 0,
       source: 'Open Food Facts'
     };
   }
@@ -513,7 +573,7 @@
     const url = host + '/cgi/search.pl?search_simple=1&json=1&page_size=12&fields=' + OFF_FIELDS +
       '&search_terms=' + encodeURIComponent(String(q || '').trim());
     return getJSON(url, 2).then(function (d) {
-      return ((d && d.products) || []).map(offItem).filter(Boolean).slice(0, 8);
+      return rankOff(((d && d.products) || []).map(offItem).filter(Boolean), q).slice(0, 8);
     });
   }
 
@@ -528,7 +588,7 @@
   function searchNew(q) {
     const body = JSON.stringify({ q: q, langs: ['he', 'en'], page_size: 12, fields: OFF_FIELDS.split(',') });
     return getJSON(OFF_SEARCH, 1, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (d) {
-      const hits = ((d && d.hits) || []).filter(function (h) { return h && h.code && (h.product_name_he || h.product_name); });
+      const hits = rankOff(((d && d.hits) || []).filter(function (h) { return h && h.code && (h.product_name_he || h.product_name); }), q);
       let fills = 0;
       return Promise.all(hits.slice(0, 10).map(function (h) {
         const it = offItem(h);
@@ -538,7 +598,7 @@
         return productByCode(h.code).then(function (p) { return p ? offItem(Object.assign({}, h, p)) : null; }, function () { return null; });
       })).then(function (list) {
         const seen = {};
-        return list.filter(function (it) {
+        return rankOff(list.filter(Boolean), q).filter(function (it) {
           if (!it) return false;
           const k = it.name + '|' + it.grams + '|' + it.per100.k;
           if (seen[k]) return false;
@@ -1302,7 +1362,7 @@
     DB: DB, byId: byId, norm: norm, splitSegments: splitSegments, matchFood: matchFood,
     parse: parse, parseAsync: parseAsync, parseSegment: parseSegment, registerResolver: registerResolver,
     itemFor: itemFor, rescale: rescale, totals: totals, macros: macros, portionLabel: portionLabel,
-    searchProducts: searchProducts, lookupBarcode: lookupBarcode, offItem: offItem, plausible: plausible, validBarcode: validBarcode, tagsFromName: tagsFromName,
+    searchProducts: searchProducts, lookupBarcode: lookupBarcode, offItem: offItem, plausible: plausible, validBarcode: validBarcode, tagsFromName: tagsFromName, rankOff: rankOff, servingOptions: servingOptions, servingUnit: servingUnit, packGrams: packGrams,
     buildMenu: buildMenu, swapOptions: swapOptions, estimateCalories: estimateCalories,
     EXCLUDE_OPTIONS: EXCLUDE_OPTIONS, choosable: choosable, unitGrams: unitGrams,
     parseFoodText: parseFoodText, setTextProvider: setTextProvider, resolveSpec: resolveSpec,

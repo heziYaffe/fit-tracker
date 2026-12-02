@@ -72,7 +72,10 @@
     return authedFetch(c.SUPABASE_URL.replace(/\/+$/, '') + path, opts || {}).then(parseJsonRes);
   }
 
-  function mergeRecords(localArr, remoteArr) {
+  // tomb: { id: ms } of rows deleted on the server (another device).
+  // v55: a local copy older than that delete goes too; before, the next push
+  // wrote it back as live (deletes did not reach the other devices).
+  function mergeRecords(localArr, remoteArr, tomb) {
     const map = {};
     function eat(row, src) {
       if (!row || !row.id) return;
@@ -88,6 +91,8 @@
       const rec = map[id].row;
       // Local tombstones (deletedAt) stay so the next push records the delete.
       if (rec.deleted_at && !rec.deletedAt) return;
+      const dead = tomb && tomb[id];
+      if (dead && !rec.deletedAt && map[id].ts <= dead) return;
       out.push(rec);
     });
     return out;
@@ -96,7 +101,7 @@
   function mergeStates(local, remote) {
     const next = Object.assign({}, local);
     COLLECTIONS.forEach(function (col) {
-      next[col] = mergeRecords(local[col] || [], remote[col] || []);
+      next[col] = mergeRecords(local[col] || [], remote[col] || [], remote.__tomb && remote.__tomb[col]);
     });
     if (remote.settings && local.settings) {
       const lt = Date.parse((local.settings && local.settings.updatedAt) || 0) || 0;
@@ -135,8 +140,16 @@
   function unpackCollections(rows) {
     const state = {};
     COLLECTIONS.forEach(function (c) { state[c] = []; });
+    const tomb = {};
+    Object.defineProperty(state, '__tomb', { value: tomb, enumerable: false });
     (rows || []).forEach(function (row) {
-      if (row.deleted_at) return;
+      if (row.deleted_at) {
+        if (row.collection && row.record_id) {
+          const ts = Math.max(Date.parse(row.deleted_at) || 0, Date.parse(row.updated_at) || 0);
+          (tomb[row.collection] = tomb[row.collection] || {})[row.record_id] = ts;
+        }
+        return;
+      }
       const col = row.collection;
       const data = row.data || {};
       if (!data.updatedAt && row.updated_at) data.updatedAt = row.updated_at;
@@ -498,7 +511,8 @@
       body: JSON.stringify(rows)
     }).then(function (res) {
       if (!res.ok) return res.text().then(function (t) { throw new Error(t || 'push failed'); });
-      return { pushed: rows.length };
+      // read the (empty) body so the browser does not log the request as aborted
+      return res.text().catch(function () { return ''; }).then(function () { return { pushed: rows.length }; });
     });
   }
 
@@ -520,6 +534,8 @@
       root.FitStore.importJSON({ data: Object.assign({}, local, merged) });
       return push(root.FitStore.getState());
     }).then(function (res) {
+      // the server has every delete now → old local tombstones can go
+      try { if (root.FitStore.pruneTombstones) root.FitStore.pruneTombstones(90); } catch (e) { /* ignore */ }
       status.lastSync = new Date().toISOString();
       status.error = null;
       return res;

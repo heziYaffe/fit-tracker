@@ -59,6 +59,13 @@
         })
       : Promise.resolve();
     started.then(function () { resolveSessionReady(); }, function () { resolveSessionReady(); });
+    // v55: with no account there is nobody to tell about old deletes
+    started.then(function () {
+      try {
+        var st = window.FitSync && FitSync.status ? FitSync.status() : null;
+        if (FitStore.pruneTombstones && (!st || !st.maybeSignedIn)) FitStore.pruneTombstones(90);
+      } catch (e) { /* ignore */ }
+    });
 
     var fgTimer = 0;
     function onForeground() {

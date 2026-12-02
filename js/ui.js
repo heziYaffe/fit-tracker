@@ -1304,6 +1304,19 @@
     // one food name, not a sentence to parse («2 ביצים ופרוסת לחם»)
     return t.length >= 2 && t.length <= 40 && !/[,،;\n+\d]/.test(t) && t.split(/\s+/).length <= 4 ? t : '';
   }
+  // v55: serving sizes for a product (label serving, whole pack, 100 g);
+  // the grams box stays for any other amount
+  function qlServingsHtml(it, i) {
+    const F = root.FitFood;
+    if (!F || !F.servingOptions || !(it.servingG || it.packG || /open food facts/i.test(it.source || ''))) return '';
+    const opts = F.servingOptions(it);
+    if (opts.length < 2) return '';
+    const g = Math.round(Number(it.grams) || 0);
+    return '<div class="ql-srv" role="group" aria-label="גודל מנה">' + opts.map(function (o) {
+      return '<button type="button" class="chip ql-srv-chip' + (o.g === g ? ' active' : '') + '" data-action="ql-srv" data-i="' + i + '" data-g="' + o.g + '"' + (o.g === g ? ' aria-pressed="true"' : '') + '>' +
+        esc(o.label) + (/ג׳$/.test(o.label) ? '' : ' · ' + o.g + ' ג׳') + '</button>';
+    }).join('') + '</div>';
+  }
   function qlSuggestHtml(q, date) {
     const F = root.FitFood;
     const items = q.items || [];
@@ -1385,7 +1398,7 @@
         '<div class="ql-ctl"><button type="button" class="btn tiny ql-step" data-action="ql-step" data-i="' + i + '" data-d="-1" aria-label="פחות">−</button>' +
         '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-ql-grams="' + i + '" value="' + (it.grams || '') + '" aria-label="גרמים" /> ג׳</label>' +
         '<button type="button" class="btn tiny ql-step" data-action="ql-step" data-i="' + i + '" data-d="1" aria-label="יותר">+</button>' +
-        '<button type="button" class="icon-btn" data-action="ql-del" data-i="' + i + '" aria-label="הסרה">×</button></div></div>';
+        '<button type="button" class="icon-btn" data-action="ql-del" data-i="' + i + '" aria-label="הסרה">×</button></div>' + qlServingsHtml(it, i) + '</div>';
     }).join('');
     const ok = items.filter(function (it) { return !it.unmatched; });
     const tot = F ? F.totals(ok) : { calories: 0, protein: 0, carbs: 0, fat: 0 };
@@ -1418,7 +1431,8 @@
         return '<div class="ql-item"><div class="ql-name">' + esc(r.label || r.name) + cookAltHtml(r) + '</div>' +
           '<div class="ql-macros">' + esc(macroLine(r)) + '</div>' +
           '<div class="ql-ctl">' + (g > 0 ? '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-log-grams="' + esc(r.id) + '" value="' + g + '" aria-label="גרמים" /> ג׳</label>' : '') +
-          '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לספרייה</button>' +
+          // v55: no «לספרייה» for what is already there (auto-saved, scanned…)
+          (Store.findLibrary && Store.findLibrary(r) ? '' : '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לספרייה</button>') +
           '<button type="button" class="icon-btn" data-action="ql-remove" data-id="' + esc(r.id) + '" aria-label="מחיקה">×</button></div></div>';
       }).join('') + '</section>';
   }
@@ -3606,7 +3620,7 @@
     item = Object.assign({}, item, { code: item.code || code });
     if (p.target === 'prod') {
       const pr = item.per100 || {};
-      backToProduct(p, { name: item.name, g: item.grams || 100, k: Math.round(pr.k || 0), p: pr.p, c: pr.c, f: pr.f, code: code, kind: (item.tags || [])[0] || '' }, 'נמצא · בדקו את הערכים ושמרו');
+      backToProduct(p, { name: item.name, g: item.servingG || item.grams || 100, un: item.unit || 'מנה', k: Math.round(pr.k || 0), p: pr.p, c: pr.c, f: pr.f, code: code, kind: (item.tags || [])[0] || '' }, 'נמצא · בדקו את הערכים ושמרו');
       return;
     }
     if (p.target === 'lib') {
@@ -3642,13 +3656,18 @@
   function renderProductSheet() {
     const d = prodDraft() || {};
     const M = MCx();
-    const mine = M && M.products ? M.products() : [];
+    const editing = !!(ui.modal.props && ui.modal.props.editId);
+    const mine = !editing && M && M.products ? M.products() : [];
     const num = function (key, label, step) {
       return '<label class="field"><span>' + label + '</span><input type="number" min="0" step="' + (step || '0.1') + '" inputmode="decimal" id="prod-' + key + '" value="' + esc(d[key] == null ? '' : d[key]) + '" /></label>';
     };
-    return '<div class="sheet" role="dialog" aria-label="הוספת מוצר"><div class="sheet-handle"></div>' +
-      '<div class="sheet-head"><h2>הוספת מוצר</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
-      '<p class="hp-legend">מוצר שאין במאגר: לפי ברקוד, או מהתווית (כל הערכים ל-100 גרם). אחרי ההוספה הצ׳אט ויומן האוכל יכירו אותו.</p>' +
+    const title = editing ? 'עריכת מאכל' : 'הוספת מוצר';
+    const g = Number(d.g) || 0;
+    const preview = '<p class="hp-legend prod-preview" aria-live="polite">' + (g > 0 && Number(d.k) >= 0 && d.k !== '' ? 'ב-' + esc(d.un || 'מנה') + ' (' + g + ' ג׳): ' +
+      Math.round(Number(d.k) * g / 100) + ' קק״ל · ' + Math.round((Number(d.p) || 0) * g / 10) / 10 + ' ג׳ חלבון' : '') + '</p>';
+    return '<div class="sheet" role="dialog" aria-label="' + title + '"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>' + title + '</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<p class="hp-legend">' + (editing ? 'הערכים ל-100 גרם, ומשקל המנה. המנה ביומן ובצ׳אט מחושבת מהם.' : 'מוצר שאין במאגר: לפי ברקוד, או מהתווית (כל הערכים ל-100 גרם). אחרי ההוספה הצ׳אט ויומן האוכל יכירו אותו.') + '</p>' +
       '<div class="prod-code"><label class="field"><span>ברקוד</span><input type="text" inputmode="numeric" id="prod-code" value="' + esc(d.code || '') + '" placeholder="7290…" /></label>' +
       '<button type="button" class="btn" data-action="prod-lookup">חיפוש</button>' +
       '<button type="button" class="btn" data-action="scan-open" data-target="prod">סריקה</button></div>' +
@@ -3659,7 +3678,8 @@
         num('g', 'גרם ביחידה', '1') +
         '<label class="field"><span>כשרות</span><select id="prod-kind"><option value=""' + (!d.kind ? ' selected' : '') + '>פרווה</option><option value="dairy"' + (d.kind === 'dairy' ? ' selected' : '') + '>חלבי</option><option value="meat"' + (d.kind === 'meat' ? ' selected' : '') + '>בשרי</option></select></label>' +
       '</div>' +
-      '<button type="button" class="btn primary wide" data-action="prod-save">שמירה בספרייה</button>' +
+      preview +
+      '<button type="button" class="btn primary wide" data-action="prod-save">' + (editing ? 'שמירה' : 'שמירה בספרייה') + '</button>' +
       (mine.length ? '<div class="section-title"><h2>מוצרים בספרייה</h2></div><div class="list prod-list">' + mine.map(function (f) {
         return '<div class="prod-row"><span>' + esc(f.name) + ' <span class="muted">· ' + Math.round(f.k) + ' קק״ל ל-100 ג׳</span></span>' +
           '<button type="button" class="linkish" data-action="prod-remove" data-id="' + esc(f.id) + '">מחיקה</button></div>';
@@ -3738,6 +3758,15 @@
       }).join('') + '</div></section>';
   }
 
+  function lastUsedText(iso) {
+    const t = Date.parse(iso || '');
+    if (!t) return '';
+    const days = Math.floor((Date.parse(E.todayISO() + 'T00:00:00') - Date.parse(new Date(t).toLocaleDateString('en-CA') + 'T00:00:00')) / 86400000);
+    if (days <= 0) return 'היום';
+    if (days === 1) return 'אתמול';
+    if (days < 30) return 'לפני ' + days + ' ימים';
+    return 'לפני ' + Math.round(days / 30) + ' חודשים';
+  }
   function renderFoodsLibrary(date) {
     const foods = Store.listFoods();
     const q = String(ui.foodQuery || '').trim();
@@ -3751,7 +3780,7 @@
       return '<div class="food-row">' +
         '<button type="button" class="btn primary food-add" data-action="use-food" data-id="' + esc(f.id) + '" data-date="' + date + '">+ ' + esc(f.name) + '</button>' +
         '<div class="food-meta"><span>' + esc(bits.join(' · ')) + '</span>' +
-        (f.uses ? '<span class="kicker">' + f.uses + ' פעמים</span>' : '') +
+        (f.uses ? '<span class="kicker">' + (f.uses === 1 ? 'פעם אחת' : f.uses + ' פעמים') + (f.lastUsedAt ? ' · ' + esc(lastUsedText(f.lastUsedAt)) : '') + '</span>' : '') +
         (f.code ? '<span class="kicker">ברקוד</span>' : (f.auto ? '<span class="kicker">נשמר אוטומטית</span>' : '')) + '</div>' +
         '<div class="food-actions">' +
         '<button type="button" class="linkish" data-action="edit-food" data-id="' + esc(f.id) + '">עריכה</button>' +
@@ -5303,10 +5332,21 @@
       if (!it || it.unmatched) return;
       const g = Number(it.grams) || 0;
       const food = it.dbId && root.FitFood.byId ? root.FitFood.byId[it.dbId] : null;
-      const unit = food && food.u && food.u.g ? food.u.g : (food && food.pc ? food.pc : 0);
+      const unit = food && food.u && food.u.g ? food.u.g : (food && food.pc ? food.pc : (Number(it.servingG) > 0 ? Number(it.servingG) : 0));
       const step = unit && unit <= 250 ? unit : (g >= 200 ? 25 : 10);
       const next = Math.max(step, g + Number(btn.dataset.d) * step);
       q.items[i] = root.FitFood.rescale(it, next);
+      render();
+      return;
+    }
+    if (action === 'ql-srv') {
+      const q = qlState();
+      const i = Number(btn.dataset.i);
+      const it = q.items && q.items[i];
+      const g = Number(btn.dataset.g);
+      if (!it || it.unmatched || !(g > 0)) return;
+      q.items[i] = root.FitFood.rescale(it, g);
+      haptic(8);
       render();
       return;
     }
@@ -5393,7 +5433,10 @@
       const rows = Store.addFoodLog(date, items);
       render();
       haptic(14);
-      toast('נוסף ליומן: ' + rows.length + ' פריטים');
+      // v55: «1 פריטים» → the name; and one undo for the whole addition
+      if (!rows.length) return;
+      const what = rows.length === 1 ? String(rows[0].name || rows[0].label).replace(/\s*·.*$/, '') : rows.length + ' פריטים';
+      toastUndo('נוסף ליומן: ' + what, function () { rows.forEach(function (r) { Store.removeFoodLog(r.id); }); });
       return;
     }
     if (action === 'ql-recent') {
@@ -5503,7 +5546,7 @@
         const cur = prodDraft();
         if (!cur) return;
         const r1 = function (v) { return Math.round((Number(v) || 0) * 10) / 10; };
-        Object.assign(cur, { name: item.name, g: item.grams || 100, k: Math.round(item.per100.k), p: r1(item.per100.p), c: r1(item.per100.c), f: r1(item.per100.f), code: code });
+        Object.assign(cur, { name: item.name, g: item.servingG || item.grams || 100, un: item.unit || cur.un || 'מנה', k: Math.round(item.per100.k), p: r1(item.per100.p), c: r1(item.per100.c), f: r1(item.per100.f), code: code });
         render();
       }).catch(function () { toast('המאגר לא זמין כרגע · אפשר למלא מהתווית'); });
       return;
@@ -5536,6 +5579,16 @@
       const d = prodDraft();
       if (!d) return;
       readProdForm(d);
+      const editId = ui.modal.props.editId;
+      if (editId) {
+        const nm = String(d.name || '').trim();
+        const per100 = { k: d.k, p: d.p, c: d.c, f: d.f };
+        if (!nm || d.k === '' || d.p === '' || !(Number(d.k) >= 0)) { toast('חסר שם או ערך תזונתי (ל-100 גרם)'); return; }
+        const row = Store.editLibraryFood(editId, { name: nm, unit: d.un, grams: d.g, per100: per100, code: String(d.code || '').replace(/\D/g, ''), tags: d.kind ? [d.kind] : [] });
+        closeModal();
+        toast(row ? 'נשמר: ' + row.name : 'המאכל לא נמצא');
+        return;
+      }
       const food = MCx() ? MCx().addProduct({ name: d.name, un: d.un, g: d.g, k: d.k, p: d.p, c: d.c, f: d.f, code: d.code, tags: d.kind ? [d.kind] : [] }) : null;
       if (!food) { toast('חסר שם או ערך תזונתי (ל-100 גרם)'); return; }
       const ask = ui.modal.props.ask;
@@ -5610,6 +5663,14 @@
     }
     if (action === 'edit-food') {
       const existing = btn.dataset.id ? Store.getFood(btn.dataset.id) : null;
+      // v55: a food with a serving weight is edited per 100 g + serving
+      const li = existing && Number(existing.grams) > 0 ? Store.libraryItem(existing) : null;
+      if (li && li.per100) {
+        const pr = li.per100;
+        const kind = (existing.tags || []).find(function (t) { return t === 'dairy' || t === 'meat'; }) || '';
+        openModal('add-product', { editId: existing.id, draft: { name: existing.name, un: existing.unit || 'מנה', g: existing.grams, k: pr.k, p: pr.p, c: pr.c, f: pr.f, kind: kind, code: existing.code || '' }, ask: '', then: '' });
+        return;
+      }
       openModal('food', { food: existing || { name: '', protein: '', calories: '', carbs: '', fat: '' } });
       return;
     }
@@ -6217,6 +6278,15 @@
     document.addEventListener('input', function (ev) {
       const el = ev.target;
       if (el && el.dataset.cardio) { syncCardioField(el); return; }
+      if (el && /^prod-(g|k|p|un)$/.test(el.id || '') && prodDraft()) {
+        // v55: the serving preview follows the label numbers as they are typed
+        const d = prodDraft();
+        readProdForm(d);
+        const pv = document.querySelector('.prod-preview');
+        const g = Number(d.g) || 0;
+        if (pv && g > 0 && d.k !== '') pv.textContent = 'ב-' + (d.un || 'מנה') + ' (' + g + ' ג׳): ' + Math.round(Number(d.k) * g / 100) + ' קק״ל · ' + Math.round((Number(d.p) || 0) * g / 10) / 10 + ' ג׳ חלבון';
+        return;
+      }
       if (el && el.dataset.liveDraft && root.FitLive && root.FitLive.setDraft) {
         const patch = {};
         patch[el.dataset.liveDraft] = el.value;

@@ -193,7 +193,7 @@
   // (v53 products keep their «c_…» id so saved menus still resolve).
   function libSpecs() {
     const St = S();
-    if (St.migrateCustomFoods) St.migrateCustomFoods();
+    if (St.tidyLibrary) St.tidyLibrary(); else if (St.migrateCustomFoods) St.migrateCustomFoods();
     return (St.listFoods ? St.listFoods() : []).filter(function (f) { return !f.dbId && Number(f.grams) > 0 && (f.per100 || Number(f.calories) > 0); })
       .slice(0, 300).map(function (f) {
         const it = St.libraryItem(f);

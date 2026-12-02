@@ -62,7 +62,7 @@
   function dayMenuFor(state, date) {
     var list = state.dayMenus || [];
     for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].date === date) return list[i];
+      if (list[i] && list[i].date === date && !list[i].deletedAt) return list[i];
     }
     return null;
   }

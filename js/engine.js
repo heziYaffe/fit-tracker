@@ -2107,7 +2107,7 @@
   function breakfastLogged(state, iso) {
     const days = state && state.dayMenus ? state.dayMenus : [];
     for (let i = 0; i < days.length; i++) {
-      if (days[i] && days[i].date === iso) {
+      if (days[i] && days[i].date === iso && !days[i].deletedAt) {
         const meals = days[i].meals || [];
         if (meals.some(function (m) { return mealLooksBreakfast(m.name || m.slot || '') && m.status === 'eaten'; })) return true;
       }
