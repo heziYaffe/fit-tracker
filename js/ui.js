@@ -835,7 +835,9 @@
       scoreRing({
         compact: true, label: 'מים', action: 'open-fit-ring', kind: 'water',
         empty: !water, pct: waterPct,
-        value: water ? esc((E.formatLiters ? E.formatLiters(water) : String(water))) : '—',
+        // v56: «250 מ״ל» under a liter (was «0.3»), «1.5 ל׳» above
+        value: water ? (Number(water) < 1000 ? esc(String(Math.round(Number(water)))) + '<small class="ring-unit">מ״ל</small>'
+          : esc(E.formatLiters ? E.formatLiters(water) : String(water)) + '<small class="ring-unit">ל׳</small>') : '—',
         color: ringColorFor('water', waterPct, !water)
       }) +
       scoreRing({
@@ -1227,8 +1229,10 @@
         const named = (w.exercises || []).filter(function (e) { return e.name; });
         const links = named.map(function (e) {
           const bits = [];
-          if (e.sets || e.reps) bits.push((e.sets || '?') + '×' + (e.reps || '?'));
-          if (e.weight) bits.push(e.weight + ' ק״ג');
+          const st = isStaticEx(e, e.name);
+          if (st && (e.sets || e.secs || e.secsMax)) bits.push((e.sets || '?') + '×' + formatSecs(e.secs || e.secsMax || 0));
+          else if (e.sets || e.reps) bits.push((e.sets || '?') + '×' + (e.reps || '?'));
+          if (e.weight) bits.push((isBwEx(e, e.name) ? '+' : '') + e.weight + ' ק״ג');
           return '<button type="button" class="ex-link" data-action="open-exercise" data-name="' + esc(e.name) + '">' +
             esc(e.name) + (bits.length ? ' <span>' + esc(bits.join(' · ')) + '</span>' : '') + '</button>';
         }).join('');
@@ -1421,8 +1425,15 @@
 
   function renderFoodLogList(date) {
     const rows = Store.listFoodLog ? Store.listFoodLog(date) : [];
-    if (!rows.length) return '';
+    const adj = Store.nutritionAdjust ? Store.nutritionAdjust(date) : null;
+    if (!rows.length && !adj) return '';
     const tot = root.FitFood ? root.FitFood.totals(rows) : null;
+    // v56: amounts typed by hand (or from before the food log) are shown as
+    // their own line, so the day total always adds up and can be cleared
+    const sign = function (v, unit) { v = Math.round(Number(v) * 10) / 10; return (v > 0 ? '+' : '−') + Math.abs(v) + unit; };
+    const adjHtml = adj ? '<div class="ql-item nut-adj"><div class="ql-name">הוזן ידנית</div>' +
+      '<div class="ql-macros">' + esc([adj.calories ? sign(adj.calories, ' קק״ל') : '', adj.protein ? sign(adj.protein, ' חל׳') : '', adj.carbs ? sign(adj.carbs, ' פחמ׳') : '', adj.fat ? sign(adj.fat, ' שומן') : ''].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="ql-ctl"><button type="button" class="linkish" data-action="nut-adj-clear" data-date="' + date + '">איפוס</button></div></div>' : '';
     return '<section class="card"><div class="section-title" style="margin-top:0"><h2>נרשם ' + (date === E.todayISO() ? 'היום' : 'ביום הזה') + '</h2>' +
       (tot ? '<span class="kicker">' + esc(Math.round(tot.calories) + ' קק״ל · ' + Math.round(tot.protein) + ' חל׳') + '</span>' : '') + '</div>' +
       rows.map(function (r) {
@@ -1434,7 +1445,7 @@
           // v55: no «לספרייה» for what is already there (auto-saved, scanned…)
           (Store.findLibrary && Store.findLibrary(r) ? '' : '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לספרייה</button>') +
           '<button type="button" class="icon-btn" data-action="ql-remove" data-id="' + esc(r.id) + '" aria-label="מחיקה">×</button></div></div>';
-      }).join('') + '</section>';
+      }).join('') + adjHtml + '</section>';
   }
 
   // ---------- Menu chat (v48): the one AI flow for the menu ----------
@@ -5350,6 +5361,12 @@
       render();
       return;
     }
+    if (action === 'nut-adj-clear') {
+      const date = btn.dataset.date;
+      const prev = Store.clearNutritionAdjust(date);
+      if (prev) toastUndo('ההזנה הידנית אופסה', function () { Store.restoreNutritionAdjust(date, prev); });
+      return;
+    }
     if (action === 'ql-del') {
       const q = qlState();
       q.items.splice(Number(btn.dataset.i), 1);
@@ -5411,7 +5428,7 @@
       if (!s0) return;
       const rows = Store.addFoodLog(btn.dataset.date || ui.nutritionDate || E.todayISO(), [Object.assign({}, s0.item)]);
       haptic(14);
-      if (rows[0]) toastUndo('נוסף: ' + String(rows[0].name || rows[0].label).replace(/\s*·.*$/, ''), function () { Store.removeFoodLog(rows[0].id); });
+      if (rows[0]) toastUndo('נוסף: ' + String(rows[0].name || rows[0].label).replace(/\s*·.*$/, ''), function () { Store.undoFoodLogAdd([rows[0].id]); });
       return;
     }
     if (action === 'ql-code-go') {
@@ -5436,7 +5453,7 @@
       // v55: «1 פריטים» → the name; and one undo for the whole addition
       if (!rows.length) return;
       const what = rows.length === 1 ? String(rows[0].name || rows[0].label).replace(/\s*·.*$/, '') : rows.length + ' פריטים';
-      toastUndo('נוסף ליומן: ' + what, function () { rows.forEach(function (r) { Store.removeFoodLog(r.id); }); });
+      toastUndo('נוסף ליומן: ' + what, function () { Store.undoFoodLogAdd(rows.map(function (r) { return r.id; })); });
       return;
     }
     if (action === 'ql-recent') {
@@ -5658,7 +5675,7 @@
       if (!food) return;
       const rows = Store.addFoodLog(btn.dataset.date || ui.nutritionDate || E.todayISO(), [Store.libraryItem(food)]);
       haptic(14);
-      if (rows[0]) toastUndo('נוסף: ' + food.name, function () { Store.removeFoodLog(rows[0].id); });
+      if (rows[0]) toastUndo('נוסף: ' + food.name, function () { Store.undoFoodLogAdd([rows[0].id]); });
       return;
     }
     if (action === 'edit-food') {

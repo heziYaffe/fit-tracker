@@ -19,7 +19,7 @@
 
   function starterFoods() {
     return (C.STARTER_FOODS || []).map(function (f) {
-      return {
+      const row = {
         id: 'food_' + f.key,
         name: f.name,
         protein: f.protein,
@@ -29,6 +29,13 @@
         uses: 0,
         starter: true
       };
+      if (f.dbId && root.FitFood && root.FitFood.byId && root.FitFood.byId[f.dbId]) {
+        const t = root.FitFood.byId[f.dbId];
+        row.dbId = f.dbId;
+        row.per100 = { k: t.k, p: t.p, c: t.c, f: t.f };
+        setServing(row, f.grams);
+      }
+      return row;
     });
   }
 
@@ -395,7 +402,8 @@
       measures: Array.isArray(raw.measures) ? raw.measures.map(normalizeMeasureRow) : [],
       exercises: normalizeExerciseList(raw.exercises),
       substitutions: normalizeSubstitutions(raw.substitutions),
-      foodLog: Array.isArray(raw.foodLog) ? raw.foodLog.filter(function (r) { return r && r.id; }) : []
+      foodLog: Array.isArray(raw.foodLog) ? raw.foodLog.filter(function (r) { return r && r.id; }) : [],
+      nutritionDrop: Array.isArray(raw.nutritionDrop) ? raw.nutritionDrop : []
     };
   }
 
@@ -441,6 +449,7 @@
       ? root.FitDemo.generate(now)
       : defaultState();
     state = normalize(generated);
+    settleNutrition();
     persist();
     notify();
     return state;
@@ -451,6 +460,7 @@
     if (storageAvailable()) localStorage.removeItem(C.DEMO_MODE_KEY);
     const real = readKey(C.STORAGE_KEY);
     state = real || defaultState();
+    if (real && settleNutrition()) persist();
     notify();
     return state;
   }
@@ -471,6 +481,7 @@
     if (!storageAvailable()) {
       if (demoMode && root.FitDemo) {
         state = normalize(root.FitDemo.generate());
+        settleNutrition();
       } else {
         state = defaultState();
       }
@@ -480,9 +491,11 @@
       const raw = localStorage.getItem(dataKey());
       if (demoMode && !raw && root.FitDemo) {
         state = normalize(root.FitDemo.generate());
+        settleNutrition();
         persist();
       } else {
         state = raw ? normalize(JSON.parse(raw)) : defaultState();
+        if (raw && settleNutrition()) persist();
       }
     } catch (err) {
       console.warn('fit-tracker: could not read storage', err);
@@ -563,21 +576,184 @@
     return (res.touched || []).length;
   }
 
-  function upsertNutrition(date, patch) {
+  // ---- day nutrition (v56) ----
+  // The day's protein/calories/carbs/fat are no longer kept as running sums
+  // (each device added and subtracted on its own copy, so two devices could
+  // lose or double amounts). They are computed: the day's food-log rows +
+  // the meals marked eaten in the day menu + a manual adjustment (row.adj,
+  // from «+25» / «עדכון ידני» and from old entries that had no log rows).
+  // The row keeps the result too, so every screen and chart reads the same.
+  // One row per date: id 'nut_<date>'.
+  const MACROS = ['protein', 'calories', 'carbs', 'fat'];
+  function r1n(v) { return Math.round((Number(v) || 0) * 10) / 10; }
+  function rmac(k, v) { return k === 'calories' ? Math.round(Number(v) || 0) : r1n(v); }
+  function dayBase(date, logsByDate) {
+    const out = { protein: 0, calories: 0, carbs: 0, fat: 0, logs: 0, meals: 0 };
+    const logs = logsByDate ? (logsByDate[date] || []) : (state.foodLog || []).filter(function (r) { return r.date === date && !r.deletedAt; });
+    logs.forEach(function (r) { MACROS.forEach(function (k) { out[k] += Number(r[k]) || 0; }); out.logs++; });
+    const day = getDayMenu(date);
+    ((day && day.meals) || []).forEach(function (m) {
+      if (m.status !== 'eaten') return;
+      const t = mealTotals(m);
+      MACROS.forEach(function (k) { out[k] += Number(t[k]) || 0; });
+      out.meals++;
+    });
+    MACROS.forEach(function (k) { out[k] = rmac(k, out[k]); });
+    return out;
+  }
+  function logsIndex() {
+    const by = {};
+    (state.foodLog || []).forEach(function (r) { if (r && !r.deletedAt && r.date) (by[r.date] = by[r.date] || []).push(r); });
+    return by;
+  }
+  function nutRow(date, create) {
     let row = state.nutrition.find(function (n) { return n.date === date; });
-    if (!row) {
-      row = { id: uid(), date: date, protein: 0, calories: 0, water: 0, notes: '' };
+    if (!row && create) {
+      row = { id: 'nut_' + date, date: date, protein: 0, calories: 0, carbs: 0, fat: 0, water: 0, notes: '', calc: 1, adj: {} };
       state.nutrition.push(row);
     }
-    Object.assign(row, patch, { id: row.id, date: date });
-    row.protein = Math.max(0, Number(row.protein) || 0);
-    row.calories = Math.max(0, Number(row.calories) || 0);
-    row.water = Math.max(0, Number(row.water) || 0);
-    if (row.carbs !== undefined && row.carbs !== '') row.carbs = Math.max(0, Number(row.carbs) || 0);
-    if (row.fat !== undefined && row.fat !== '') row.fat = Math.max(0, Number(row.fat) || 0);
+    return row || null;
+  }
+  // write the computed totals into the row; true when something changed
+  function settleDay(date, logsByDate) {
+    const base = dayBase(date, logsByDate);
+    let row = nutRow(date, false);
+    if (!row) {
+      if (!base.logs && !base.meals) return false;
+      row = nutRow(date, true);
+    }
+    const adj = row.adj || {};
+    let changed = false;
+    MACROS.forEach(function (k) {
+      const v = Math.max(0, rmac(k, base[k] + (Number(adj[k]) || 0)));
+      if (Number(row[k]) !== v || row[k] === '' || row[k] == null) { row[k] = v; changed = true; }
+    });
+    if (changed) touch(row);
+    return changed;
+  }
+  function recomputeDay(date) {
+    if (settleDay(date)) commit();
+  }
+  // v56 migration of a row kept the old way: what the log rows + eaten meals
+  // explain is computed from now on; anything more (typed by hand, «+25»,
+  // or from before the food log) stays as an explicit adjustment. Amounts
+  // are never subtracted from what the logs say (a lower total meant an
+  // increment was lost on another device).
+  function migrateNutRow(row, logsByDate) {
+    if (!row || row.calc) return false;
+    const base = dayBase(row.date, logsByDate);
+    const adj = {};
+    MACROS.forEach(function (k) {
+      if (row[k] === '' || row[k] == null) return;
+      const extra = rmac(k, (Number(row[k]) || 0) - base[k]);
+      if (k === 'calories' ? extra >= 1 : extra >= 0.1) adj[k] = extra;
+    });
+    row.adj = adj;
+    row.calc = 1;
+    row.legacy = { protein: row.protein, calories: row.calories, carbs: row.carbs, fat: row.fat, at: new Date().toISOString() };
+    return true;
+  }
+  // one row per date (rows from two devices had different ids), migrated,
+  // totals recomputed. Rows that were merged away are sent as deletes.
+  function settleNutrition() {
+    state.nutrition = Array.isArray(state.nutrition) ? state.nutrition.filter(function (n) { return n && n.date; }) : [];
+    state.nutritionDrop = Array.isArray(state.nutritionDrop) ? state.nutritionDrop : [];
+    const by = logsIndex();
+    const groups = {};
+    state.nutrition.forEach(function (n) { (groups[n.date] = groups[n.date] || []).push(n); });
+    const keep = [];
+    let changed = false;
+    Object.keys(groups).forEach(function (date) {
+      const g = groups[date];
+      let mine = g.length > 1;
+      g.forEach(function (n) { if (migrateNutRow(n, by)) mine = true; });
+      const want = 'nut_' + date;
+      g.sort(function (a, b) {
+        if ((a.id === want) !== (b.id === want)) return a.id === want ? -1 : 1;
+        return (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0);
+      });
+      const main = g[0];
+      g.slice(1).forEach(function (o) {
+        main.water = Math.max(Number(main.water) || 0, Number(o.water) || 0);
+        if (!main.notes && o.notes) main.notes = o.notes;
+        main.adj = main.adj || {};
+        MACROS.forEach(function (k) { const v = Number((o.adj || {})[k]) || 0; if (v > (Number(main.adj[k]) || 0)) main.adj[k] = v; });
+        state.nutritionDrop.push({ id: o.id, date: date, at: new Date().toISOString() });
+        changed = true;
+      });
+      if (main.id !== want) {
+        state.nutritionDrop.push({ id: main.id, date: date, at: new Date().toISOString() });
+        main.id = want;
+        mine = true;
+      }
+      if (mine) { touch(main); changed = true; }
+      keep.push(main);
+    });
+    state.nutrition = keep;
+    const dates = {};
+    keep.forEach(function (n) { dates[n.date] = 1; });
+    Object.keys(by).forEach(function (d) { dates[d] = 1; });
+    (state.dayMenus || []).forEach(function (d) { if (d && !d.deletedAt && (d.meals || []).some(function (m) { return m.status === 'eaten'; })) dates[d.date] = 1; });
+    Object.keys(dates).forEach(function (d) { if (settleDay(d, by)) changed = true; });
+    // a drop list entry is needed until the server has it (cleared after a push)
+    const seen = {};
+    state.nutritionDrop = state.nutritionDrop.filter(function (x) { if (!x || !x.id || seen[x.id] || x.id === 'nut_' + x.date) return false; seen[x.id] = 1; return true; });
+    return changed;
+  }
+  function clearNutritionDrops(ids) {
+    const set = {};
+    (ids || []).forEach(function (id) { set[id] = 1; });
+    const before = (state.nutritionDrop || []).length;
+    state.nutritionDrop = (state.nutritionDrop || []).filter(function (x) { return !set[x.id]; });
+    if (state.nutritionDrop.length !== before) persist();
+  }
+
+  // Water and notes are stored as given. protein/calories/carbs/fat in a
+  // patch are the wanted day totals → kept as the adjustment over the logs.
+  function upsertNutrition(date, patch) {
+    patch = patch || {};
+    const row = nutRow(date, true);
+    if (!row.calc) migrateNutRow(row);
+    const base = dayBase(date);
+    row.adj = row.adj || {};
+    MACROS.forEach(function (k) {
+      if (!(k in patch)) return;
+      const want = Math.max(0, Number(patch[k]) || 0);
+      row.adj[k] = rmac(k, want - base[k]);
+      if (!row.adj[k]) delete row.adj[k];
+    });
+    if ('water' in patch) row.water = Math.max(0, Number(patch.water) || 0);
+    if ('notes' in patch) row.notes = String(patch.notes || '');
+    Object.keys(patch).forEach(function (k) { if (MACROS.indexOf(k) < 0 && k !== 'water' && k !== 'notes' && k !== 'id' && k !== 'date' && k !== 'adj') row[k] = patch[k]; });
+    settleDay(date);
     touch(row);
     commit();
     return row;
+  }
+  // the manual part of a day (for «הוזן ידנית») and clearing it
+  function nutritionAdjust(date) {
+    const row = nutRow(date, false);
+    const a = (row && row.adj) || {};
+    const out = {};
+    MACROS.forEach(function (k) { if (Number(a[k])) out[k] = Number(a[k]); });
+    return Object.keys(out).length ? out : null;
+  }
+  function clearNutritionAdjust(date) {
+    const row = nutRow(date, false);
+    if (!row || !row.adj) return null;
+    const prev = Object.assign({}, row.adj);
+    row.adj = {};
+    settleDay(date);
+    touch(row);
+    commit();
+    return prev;
+  }
+  function restoreNutritionAdjust(date, adj) {
+    const row = nutRow(date, true);
+    row.adj = Object.assign({}, adj || {});
+    settleDay(date);
+    touch(row);
+    commit();
   }
 
   function getNutrition(date) {
@@ -863,7 +1039,28 @@
     if (n) commit();
     return n;
   }
-  function tidyLibrary() { return migrateCustomFoods() + mergeDupFoods(); }
+  // v56: the starter foods («3 ביצים», «חזה עוף 200 גרם»…) point at their
+  // table food, so they merge with what the log saves (unless edited by hand)
+  function linkStarterFoods() {
+    const F = root.FitFood;
+    if (!F || !F.byId) return 0;
+    let n = 0;
+    (C.STARTER_FOODS || []).forEach(function (sf) {
+      if (!sf.dbId || !F.byId[sf.dbId]) return;
+      const row = liveFoods().find(function (f) { return f.id === 'food_' + sf.key; });
+      if (!row || row.dbId || row.edited) return;
+      if (Number(row.protein) !== Number(sf.protein) || Number(row.calories) !== Number(sf.calories)) return;   // changed by the user
+      const t = F.byId[sf.dbId];
+      row.dbId = sf.dbId;
+      row.per100 = { k: t.k, p: t.p, c: t.c, f: t.f };
+      setServing(row, sf.grams);
+      touch(row);
+      n++;
+    });
+    if (n) commit();
+    return n;
+  }
+  function tidyLibrary() { return migrateCustomFoods() + linkStarterFoods() + mergeDupFoods(); }
   // v55: tombstones are only needed until every device has seen them; after
   // a successful sync (or with no account) the ones older than `days` go.
   function pruneTombstones(days) {
@@ -962,15 +1159,8 @@
   // ---- per-item food log (quick logging). Each entry adds to the day's
   // nutrition totals; removing subtracts. Deletes are tombstones so cloud
   // sync does not bring them back.
-  function nutritionDelta(date, item, sign) {
-    const cur = getNutrition(date) || { protein: 0, calories: 0, carbs: 0, fat: 0 };
-    upsertNutrition(date, {
-      protein: Math.max(0, Math.round(((Number(cur.protein) || 0) + sign * (Number(item.protein) || 0)) * 10) / 10),
-      calories: Math.max(0, Math.round((Number(cur.calories) || 0) + sign * (Number(item.calories) || 0))),
-      carbs: Math.max(0, Math.round(((Number(cur.carbs) || 0) + sign * (Number(item.carbs) || 0)) * 10) / 10),
-      fat: Math.max(0, Math.round(((Number(cur.fat) || 0) + sign * (Number(item.fat) || 0)) * 10) / 10)
-    });
-  }
+  // v56: the day totals are recomputed from the rows (see settleDay)
+  function nutritionDelta(date) { recomputeDay(date); }
 
   function addFoodLog(date, items) {
     const day = date || root.FitEngine.todayISO();
@@ -1001,28 +1191,43 @@
   // v54: every logged food counts for the library: a library food → uses+1;
   // a product (barcode / Open Food Facts / added by hand) → saved at once;
   // anything else → saved the second time it is logged (within 90 days).
+  // v56: what each addition did to the library, so «בטל» can put it back
+  const useUndo = {};
+  const LIB_FIELDS = ['uses', 'lastUsedAt', 'grams', 'calories', 'protein', 'carbs', 'fat', 'per100', 'auto'];
   function noteFoodUse(it, row) {
     const lib = findLibrary(Object.assign({}, row, { libId: it.libId, fid: it.fid }));
     const at = new Date().toISOString();
     if (lib) {
+      const snap = {};
+      LIB_FIELDS.forEach(function (k) { snap[k] = lib[k] === undefined ? undefined : JSON.parse(JSON.stringify(lib[k])); });
+      useUndo[row.id] = { libId: lib.id, snap: snap };
       lib.uses = (Number(lib.uses) || 0) + 1;
       lib.lastUsedAt = at;
       // v55: a table food keeps the latest amount (one row for 2 or 3 eggs)
       if (lib.dbId && row.dbId === lib.dbId && Number(row.grams) > 0 && Math.round(Number(row.grams)) !== Math.round(Number(lib.grams) || 0)) {
         if (!lib.per100) lib.per100 = per100Of(row) || per100Of(lib);
         setServing(lib, row.grams);
+        // a name with an amount in it («3 ביצים») would now be wrong
+        if (/\d/.test(lib.name || '') && row.name && !/\d/.test(row.name)) lib.name = normName(row.name);
       }
       touch(lib);
       return;
     }
-    if (findLibrary(Object.assign({}, row, { libId: it.libId, fid: it.fid }), true)) return;   // deleted by the user
+    const dead = findLibrary(Object.assign({}, row, { libId: it.libId, fid: it.fid }), true);
+    if (dead && !dead.undone) return;   // deleted by the user
     const product = !!(row.code || /open food facts/i.test(row.source || '') || it.save);
     const key = foodKeyOf(row);
     const since = Date.now() - 90 * DAY_MS;
     const prior = (state.foodLog || []).filter(function (r) { return r !== row && !r.deletedAt && foodKeyOf(r) === key && (Date.parse(r.at || '') || 0) >= since; }).length;
     if (!product && prior < 1) return;
-    const saved = saveToLibrary(Object.assign({}, it, row, { tags: it.tags }), { uses: prior + 1 });
-    if (saved) { saved.lastUsedAt = at; saved.auto = !product; }
+    const saved = saveToLibrary(Object.assign({}, it, row, { tags: it.tags }), { uses: prior + 1, revive: !!dead });
+    if (saved) {
+      delete saved.undone;
+      saved.lastUsedAt = at;
+      saved.auto = !product;
+      saved.uses = prior + 1;
+      useUndo[row.id] = { libId: saved.id, created: true };
+    }
   }
 
   // v52: fix the grams of a logged food; the day totals follow
@@ -1050,6 +1255,26 @@
       carbs: row.carbs - (Number(old.carbs) || 0), fat: row.fat - (Number(old.fat) || 0)
     }, 1);
     return row;
+  }
+
+  // undo an addition: the log rows go, and the library is as it was before
+  function undoFoodLogAdd(ids) {
+    (ids || []).slice().reverse().forEach(function (id) {
+      removeFoodLog(id);
+      const u = useUndo[id];
+      delete useUndo[id];
+      if (!u) return;
+      const lib = (state.foods || []).find(function (f) { return f.id === u.libId; });
+      if (!lib) return;
+      if (u.created) {
+        lib.deletedAt = new Date().toISOString();
+        lib.undone = true;           // not «deleted by the user»: may be saved again later
+      } else {
+        LIB_FIELDS.forEach(function (k) { if (u.snap[k] === undefined) delete lib[k]; else lib[k] = u.snap[k]; });
+      }
+      touch(lib);
+    });
+    commit();
   }
 
   function listFoodLog(date) {
@@ -1198,9 +1423,20 @@
         return meal;
       })
     };
+    // v56: meals already eaten that day stay counted (as an adjustment)
+    const old = getDayMenu(date);
+    const eatenOld = old ? (old.meals || []).filter(function (m) { return m.status === 'eaten'; }) : [];
+    if (eatenOld.length) {
+      const row = nutRow(date, true);
+      if (!row.calc) migrateNutRow(row);
+      row.adj = row.adj || {};
+      eatenOld.forEach(function (m) { const t = mealTotals(m); MACROS.forEach(function (k) { row.adj[k] = rmac(k, (Number(row.adj[k]) || 0) + (Number(t[k]) || 0)); }); });
+      touch(row);
+    }
     state.dayMenus = (state.dayMenus || []).filter(function (d) { return d.date !== date; });
     touch(clone);
     state.dayMenus.push(clone);
+    settleDay(date);
     commit();
     return clone;
   }
@@ -1209,6 +1445,7 @@
     // a tombstone, so another device's copy does not come back on sync
     const at = new Date().toISOString();
     (state.dayMenus || []).forEach(function (d) { if (d.date === date && !d.deletedAt) { d.deletedAt = at; d.updatedAt = at; } });
+    settleDay(date);
     commit();
   }
 
@@ -1217,6 +1454,7 @@
     if (!row) return null;
     Object.assign(row, patch, { date: row.date });
     touch(row);
+    settleDay(date);
     commit();
     return row;
   }
@@ -1227,18 +1465,7 @@
     const meal = (day.meals || []).find(function (m) { return m.id === mealId; });
     if (!meal) return null;
     const prev = meal.status || 'pending';
-    function applyMealMacros(sign) {
-      const tot = mealTotals(meal);
-      const cur = getNutrition(date) || { protein: 0, calories: 0, carbs: 0, fat: 0 };
-      const r1 = function (v) { return Math.round(v * 10) / 10; };
-      const patch = {
-        protein: r1(Math.max(0, (Number(cur.protein) || 0) + sign * tot.protein)),
-        calories: Math.round(Math.max(0, (Number(cur.calories) || 0) + sign * tot.calories))
-      };
-      if (tot.hasCarbs) patch.carbs = r1(Math.max(0, (Number(cur.carbs) || 0) + sign * tot.carbs));
-      if (tot.hasFat) patch.fat = r1(Math.max(0, (Number(cur.fat) || 0) + sign * tot.fat));
-      upsertNutrition(date, patch);
-    }
+    function applyMealMacros() { settleDay(date); commit(); }
     if (status === 'eaten' && prev !== 'eaten') {
       meal.status = 'eaten';
       touch(day);
@@ -1269,6 +1496,7 @@
     if (!meal) return null;
     Object.assign(meal, patch, { id: meal.id });
     touch(day);
+    settleDay(date);
     commit();
     return meal;
   }
@@ -1287,6 +1515,7 @@
       meal.prep = '';
     }
     touch(day);
+    settleDay(date);
     commit();
     return meal;
   }
@@ -1358,6 +1587,7 @@
     const hasAny = raw.settings || raw.workouts || raw.nutrition || raw.weights || raw.metrics || raw.foods || raw.templates || raw.menus || raw.measures || raw.exercises || raw.substitutions || raw.foodLog;
     if (!hasAny) throw new Error('invalid');
     state = normalize(raw);
+    settleNutrition();
     commit();
     return state;
   }
@@ -1380,6 +1610,13 @@
     getWorkout: getWorkout,
     applyCardioWhoopBackfill: applyCardioWhoopBackfill,
     upsertNutrition: upsertNutrition,
+    recomputeDay: recomputeDay,
+    settleNutrition: settleNutrition,
+    dayBase: dayBase,
+    nutritionAdjust: nutritionAdjust,
+    clearNutritionAdjust: clearNutritionAdjust,
+    restoreNutritionAdjust: restoreNutritionAdjust,
+    clearNutritionDrops: clearNutritionDrops,
     getNutrition: getNutrition,
     upsertWeight: upsertWeight,
     deleteWeight: deleteWeight,
@@ -1407,6 +1644,7 @@
     addFoodLog: addFoodLog,
     listFoodLog: listFoodLog,
     removeFoodLog: removeFoodLog,
+    undoFoodLogAdd: undoFoodLogAdd,
     updateFoodLogGrams: updateFoodLogGrams,
     restoreFoodLog: restoreFoodLog,
     undeleteWorkout: undeleteWorkout,

@@ -9,7 +9,7 @@
   const CONSISTENCY_DAYS = 14;
   const INSTALL_DISMISS_KEY = 'hazi-fit-install-dismissed';
   const THEME_KEY = 'hazi-fit-theme';
-  const APP_VERSION = '55';
+  const APP_VERSION = '56';
 
   const WORKOUT_TYPES = [
     { id: 'chest', label: 'חזה' },
@@ -214,10 +214,11 @@
   }
 
   const STARTER_FOODS = [
-    { key: 'shake', name: 'שייק חלבון', protein: 25, calories: 130, carbs: 5, fat: 2 },
-    { key: 'chicken', name: 'חזה עוף 200 גרם', protein: 62, calories: 330, carbs: 0, fat: 7 },
-    { key: 'yogurt', name: 'יוגורט חלבון', protein: 20, calories: 120, carbs: 6, fat: 0.5 },
-    { key: 'eggs', name: '3 ביצים', protein: 18, calories: 210, carbs: 1, fat: 15 }
+    // v56: dbId/grams link them to the built-in table (one library row per food)
+    { key: 'shake', name: 'שייק חלבון', protein: 25, calories: 130, carbs: 5, fat: 2, dbId: 'whey', grams: 30 },
+    { key: 'chicken', name: 'חזה עוף 200 גרם', protein: 62, calories: 330, carbs: 0, fat: 7, dbId: 'chicken', grams: 200 },
+    { key: 'yogurt', name: 'יוגורט חלבון', protein: 20, calories: 120, carbs: 6, fat: 0.5, dbId: 'proyogurt', grams: 200 },
+    { key: 'eggs', name: '3 ביצים', protein: 18, calories: 210, carbs: 1, fat: 15, dbId: 'egg', grams: 150 }
   ];
 
   const DAY_NAMES = [

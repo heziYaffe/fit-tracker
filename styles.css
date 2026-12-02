@@ -2691,3 +2691,6 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
   .ql-item .ql-ctl { grid-column: 1; grid-row: auto; justify-content: flex-start; flex-wrap: wrap; }
 }
 .ql-item .ql-srv { grid-column: 1 / -1; }
+/* v56: a small unit inside a ring value («250 מ״ל») */
+.score-num .ring-unit { display: block; font-size: 10px; font-weight: 600; line-height: 1; opacity: .8; margin-top: 1px; }
+.score-num { flex-direction: column; }

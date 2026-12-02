@@ -125,6 +125,14 @@
         });
       });
     });
+    // v56: day-nutrition rows merged into one per date → deletes for the old ids
+    const liveNut = {};
+    (state.nutrition || []).forEach(function (n) { if (n && n.id) liveNut[n.id] = 1; });
+    (state.nutritionDrop || []).forEach(function (x) {
+      if (!x || !x.id || liveNut[x.id]) return;
+      const at = x.at || new Date().toISOString();
+      rows.push({ collection: 'nutrition', record_id: x.id, data: { id: x.id, date: x.date, deletedAt: at, updatedAt: at }, updated_at: at, deleted_at: at });
+    });
     if (state.settings) {
       rows.push({
         collection: 'settings',
@@ -500,6 +508,7 @@
 
   function push(state) {
     if (!authUser) return Promise.reject(new Error('not-signed-in'));
+    const dropped = (state.nutritionDrop || []).map(function (x) { return x && x.id; }).filter(Boolean);
     const rows = packCollections(state).map(function (r) {
       return Object.assign({ user_id: authUser.user.id }, r);
     });
@@ -512,7 +521,10 @@
     }).then(function (res) {
       if (!res.ok) return res.text().then(function (t) { throw new Error(t || 'push failed'); });
       // read the (empty) body so the browser does not log the request as aborted
-      return res.text().catch(function () { return ''; }).then(function () { return { pushed: rows.length }; });
+      return res.text().catch(function () { return ''; }).then(function () {
+        if (dropped.length && root.FitStore && root.FitStore.clearNutritionDrops) root.FitStore.clearNutritionDrops(dropped);
+        return { pushed: rows.length };
+      });
     });
   }
 
