@@ -445,7 +445,7 @@
   const OFF_IL = 'https://il.openfoodfacts.org';
   const OFF_FIELDS = 'code,product_name,product_name_he,brands,nutriments,serving_quantity,serving_size,quantity';
 
-  const OFF_UA = 'FitTracker/56 (github heziYaffe)';
+  const OFF_UA = 'FitTracker/57 (github heziYaffe)';
   const OFF_SEARCH = 'https://search.openfoodfacts.org/search';
 
   // v54: labels with impossible numbers (kcal far from 4p+4c+9f) are dropped

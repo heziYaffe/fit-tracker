@@ -99,7 +99,13 @@
   function toast(msg) {
     const el = document.getElementById('toast');
     if (!el) return;
-    if (ui.pendingUndo) return;
+    // v57: a message right after an undo toast (same tap) keeps the undo; a later
+    // one (e.g. «ברקוד לא תקין» a few seconds after «נוסף · בטל») used to be
+    // swallowed silently: now it replaces the undo toast, like a snackbar
+    if (ui.pendingUndo) {
+      if (Date.now() - (ui.pendingUndo.at || 0) < 800) return;
+      commitPendingUndo();
+    }
     el.classList.remove('has-undo');
     el.textContent = msg;
     el.hidden = false;
@@ -130,7 +136,7 @@
     el.classList.add('has-undo');
     el.innerHTML = esc(label || 'נמחק') + ' · <button type="button" class="toast-undo" data-action="toast-undo">בטל</button>';
     el.hidden = false;
-    const pending = { restore: restore, commit: commit, timer: 0 };
+    const pending = { restore: restore, commit: commit, timer: 0, at: Date.now() };
     pending.timer = setTimeout(function () { commitPendingUndo(); }, 5000);
     ui.pendingUndo = pending;
   }
@@ -1563,7 +1569,8 @@
         extra += '<div class="mc-note muted"><span>' + (ch.before ? 'שונו: ' + esc(M.changedNames(ch).join(', ')) : 'נבנה תפריט חדש') + '</span>' +
           (ch.undone ? ' · <span>בוטל</span>' : '') + '</div>';
       }
-      if (m.today === false && !ch.undone) extra += '<div class="mc-note muted">השינויים יחולו ממחר, כי היום כבר סימנת ארוחה.</div>';
+      // v57: the header banner already says it while today is locked
+      if (m.today === false && !ch.undone && !(M.todayLocked && M.todayLocked())) extra += '<div class="mc-note muted">השינויים יחולו ממחר, כי היום כבר סימנת ארוחה.</div>';
     }
     if (m.mem && m.mem.length) {
       extra += '<div class="mc-note mem mc-change"><span>' + m.mem.map(function (op) {
@@ -1611,7 +1618,7 @@
     }
     log += shown.map(function (m, i) { return chatMsgHtml(m, i === shown.length - 1 && !busy); }).join('');
     if (busy) log += streamBubble(M.streamText(), M.streamAction ? M.streamAction() : '');
-    const chips = avail && !busy ? '<div class="mc-chips">' + M.chips().slice(0, 3).map(function (c) {
+    const chips = avail && !busy && open ? '<div class="mc-chips">' + M.chips().slice(0, 3).map(function (c) {
       return '<button type="button" class="chip" data-action="mc-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
     }).join('') + '</div>' : '';
     const form = avail

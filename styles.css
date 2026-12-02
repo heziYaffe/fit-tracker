@@ -2714,29 +2714,29 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
 .mc-menu .meal-card.compact { padding: 9px 12px; margin-bottom: 6px; border-color: transparent; box-shadow: none; }
 .meal-card.compact .meal-head { margin-bottom: 0; }
 .meal-card.compact .meal-title .meal-time { color: var(--text-dim); font-size: 0.78rem; }
-.meal-card.compact .meal-dish { background: none; border: 0; padding: 0; min-height: 34px; box-shadow: none; }
+.meal-card.compact .meal-dish { background: none; border: 0; padding: 0; min-height: 44px; margin: -5px 0 -5px; box-shadow: none; }
 .meal-card.compact .meal-dish-name { font-weight: 500; color: var(--text-muted); font-size: 0.9rem; }
 .meal-card.compact .meal-dish .chev { color: var(--text-dim); }
 .meal-card.compact.mc-fresh { border-color: transparent; box-shadow: none; animation: none; border-inline-start: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg-card)); }
 .meal-card.compact.mc-fresh .meal-dish-name { color: var(--text); }
 .meal-card.compact.mc-touched { border-inline-start: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 /* sheet */
-.mc-handle { min-height: 22px; padding: 7px 0 5px; }
-.mc-sheet.open .mc-handle { min-height: 20px; }
+.mc-handle { min-height: 44px; padding: 10px 0 0; justify-content: flex-start; }
+.mc-sheet.open .mc-handle { min-height: 44px; }
 .mc-msg.ask { border: 0; }
 .mc-note { font-size: 0.78rem; }
 .mc-note.mem { color: var(--text-muted); }
 .mc-change { min-height: 34px; border-top: 0; }
 .mc-change > span:first-child { color: var(--text-muted); }
 .mc-change b { color: var(--text); font-weight: 600; }
-.mc-undo-ic { flex: none; width: 40px; height: 34px; border: 0; background: none; color: var(--accent); font-size: 1.05rem; border-radius: 8px; }
+.mc-undo-ic { flex: none; width: 44px; height: 44px; margin-block: -5px; border: 0; background: none; color: var(--accent); font-size: 1.05rem; border-radius: 8px; }
 .mc-undo-ic:active { background: var(--bg-card-2); }
 .mc-chips { flex-wrap: nowrap; }
-.mc-chips .chip { min-height: 38px; padding: 4px 12px; background: none; border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; }
+.mc-chips .chip { min-height: 44px; padding: 4px 12px; background: none; border: 1px solid var(--line-strong); color: var(--text); font-weight: 500; }
 body.kb-open .mc-chips { display: none; }
 .mc-send { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .mc-form textarea { border-radius: 22px; }
 .mc-banner { padding: 7px 12px; font-size: 0.8rem; }
 
 .mc-empty-ph { padding: 28px 12px; text-align: center; color: var(--text-dim); font-size: 0.85rem; border: 1px dashed var(--line-strong); border-radius: 14px; }
-@media (max-width: 380px) { .mc-stats { gap: 2px 9px; } .mc-stats-minor { gap: 8px; } }
+@media (max-width: 380px) { .mc-stats { gap: 2px 6px; font-size: 0.72rem; } .mc-stats .mc-stat b { font-size: 0.78rem; } .mc-stats-minor { gap: 6px; } .mc-stats-minor .mc-stat b { font-size: 0.74rem; } }
