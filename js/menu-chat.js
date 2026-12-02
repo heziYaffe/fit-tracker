@@ -12,6 +12,11 @@
   const MENU_NAME = 'התפריט שלי';
   const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
   const GOAL_LABEL = { cut: 'חיטוב', bulk: 'מסה' };
+  // v53: the model sees the last HISTORY messages only (memory + the current
+  // menu are always sent), and a conversation idle for IDLE_MS starts over.
+  const HISTORY = 10;
+  const IDLE_MS = 6 * 60 * 60 * 1000;
+  let clock = function () { return Date.now(); };
 
   let provider = null;
   let busy = false;
@@ -26,7 +31,7 @@
   function E() { return root.FitEngine; }
   function uid() { return S() && S().uid ? S().uid() : 'm' + Math.random().toString(36).slice(2, 10); }
   function clone(x) { return x == null ? x : JSON.parse(JSON.stringify(x)); }
-  function now() { return new Date().toISOString(); }
+  function now() { return new Date(clock()).toISOString(); }
   function norm(t) { return String(t || '').replace(/["'`.,!?״]/g, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
   function notify() { listeners.forEach(function (fn) { try { fn(); } catch (e) { /* ignore */ } }); }
   function notifyStream() { streamListeners.forEach(function (fn) { try { fn(streamText, streamAction); } catch (e) { /* ignore */ } }); }
@@ -158,12 +163,68 @@
   // ---------- chat state (this device) ----------
   function freshChat(base, hasBase) { return { messages: [], changes: [], base: base || null, hasBase: !!hasBase }; }
   function load() {
-    if (chat) return chat;
-    try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) { chat = null; }
-    if (!chat || !Array.isArray(chat.messages)) chat = freshChat();
-    if (!Array.isArray(chat.changes)) chat.changes = [];
+    if (!chat) {
+      try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) { chat = null; }
+      if (!chat || !Array.isArray(chat.messages)) chat = freshChat();
+      if (!Array.isArray(chat.changes)) chat.changes = [];
+    }
+    if (!busy && idleTooLong(chat)) { chat = freshChat(); chat.autoReset = now(); persist(); }
     return chat;
   }
+  // v53: no message for 6 hours → a new conversation (menu + memory stay)
+  function lastAt(c) {
+    const msgs = (c && c.messages) || [];
+    for (let i = msgs.length - 1; i >= 0; i--) { const t = Date.parse(msgs[i].at || ''); if (Number.isFinite(t)) return t; }
+    return null;
+  }
+  function idleTooLong(c) { const t = lastAt(c); return t != null && clock() - t > IDLE_MS; }
+  // «שיחה חדשה»: the messages and undo history go; the menu and memory stay
+  function newConversation() {
+    if (busy) return false;
+    chat = freshChat();
+    persist();
+    notify();
+    return true;
+  }
+
+  // ---------- v53: the user's own products ----------
+  function productList(state) {
+    const set = ((state || S().getState()) || {}).settings || {};
+    return Array.isArray(set.customFoods) ? set.customFoods : [];
+  }
+  let customSig = null;
+  function syncCustom(state) {
+    const Fd = F();
+    if (!Fd || !Fd.setCustomFoods) return;
+    const list = productList(state);
+    const sig = JSON.stringify(list);
+    if (sig === customSig) return;
+    customSig = sig;
+    Fd.setCustomFoods(list);
+  }
+  function addProduct(spec) {
+    const Fd = F();
+    const food = Fd.customFood(spec);
+    if (!food) return null;
+    if (Fd.byId[food.id] && !Fd.byId[food.id].custom) return null;
+    const list = productList().filter(function (x) { return Fd.customFood(x) && Fd.customFood(x).id !== food.id; });
+    list.push(Fd.customSpec(food));
+    S().updateSettings({ customFoods: list.slice(-40) });
+    syncCustom();
+    notify();
+    return Fd.byId[food.id] || food;
+  }
+  function removeProduct(id) {
+    const Fd = F();
+    const list = productList();
+    const next = list.filter(function (x) { const f = Fd.customFood(x); return !f || f.id !== id; });
+    if (next.length === list.length) return false;
+    S().updateSettings({ customFoods: next });
+    syncCustom();
+    notify();
+    return true;
+  }
+  function products() { syncCustom(); return F().customFoods ? F().customFoods() : []; }
   function persist() { try { localStorage.setItem(CHAT_KEY, JSON.stringify(chat)); } catch (e) { /* ignore */ } }
 
   // ---------- the saved menu ----------
@@ -305,12 +366,28 @@
     return root.FitAI.menuChat(body, hooks);
   }
 
+  // v53: a short note for the model on the user's latest message: which
+  // catalog item is the product they named, and which named product we do
+  // not have (so it says it used a stand-in instead of pretending).
+  function namedHint(named) {
+    const Fd = F();
+    const have = (named || []).filter(function (n) { return n.found && Fd.byId[n.found]; });
+    const miss = (named || []).filter(function (n) { return !n.found; });
+    const parts = [];
+    if (have.length) parts.push('המוצר שביקשתי בקטלוג: ' + have.map(function (n) { return n.found + ' (' + Fd.byId[n.found].name + ')'; }).join(', '));
+    if (miss.length) parts.push('לא בקטלוג: ' + miss.map(function (n) { return '«' + n.phrase + '»'; }).join(', ') + ' — אם שמת תחליף, כתוב את זה בתשובה');
+    return parts.length ? '\n[' + parts.join('; ') + ']' : '';
+  }
   function requestBody(state, text, fresh) {
+    syncCustom(state);
     const t = targets(state);
     const cur = fresh ? null : currentMeals();
+    const hist = chat.messages.filter(function (m) { return !m.error && m.text; }).slice(-HISTORY);
     return {
-      messages: chat.messages.filter(function (m) { return !m.error && m.text; }).slice(-10)
-        .map(function (m) { return { role: m.role === 'user' ? 'user' : 'model', text: String(m.text).slice(0, 600) }; }),
+      messages: hist.map(function (m, i) {
+        const hint = i === hist.length - 1 && m.role === 'user' ? namedHint(m.named) : '';
+        return { role: m.role === 'user' ? 'user' : 'model', text: String(m.text).slice(0, 600 - hint.length) + hint };
+      }),
       memory: memoryText(state),
       targets: { protein: t.protein, calories: t.calories, carbs: t.carbs, fat: t.fat },
       current: cur ? compact(cur) : null,
@@ -329,7 +406,11 @@
       const cur = currentMeals();
       chat = freshChat(cur ? clone(cur) : null, true);
     }
-    chat.messages.push({ id: uid(), role: 'user', text: text, at: now() });
+    syncCustom();
+    const um = { id: uid(), role: 'user', text: text, at: now() };
+    const named = F().namedProducts ? F().namedProducts(text) : [];
+    if (named.length) um.named = named;
+    chat.messages.push(um);
     chat.messages = chat.messages.slice(-60);
     persist();
     return run(text, opts);
@@ -382,6 +463,9 @@
     r = r || {};
     const action = String(r.action || '');
     const msg = { id: uid(), role: 'model', text: String(r.reply || '').slice(0, 600), action: action, at: now() };
+    syncCustom();
+    const um = lastUser();
+    const named = um && um.text === text && um.named ? um.named : [];
     // 1. memory line edits (shown under the reply with «בטל»)
     const mem = r.memory || {};
     const ops = applyMemoryOps((mem.add || []).map(function (a) { return a && typeof a === 'object' ? a.text : a; }), mem.remove || []);
@@ -414,6 +498,8 @@
         return { name: m.name, time: m.time, dish: m.dish, prep: m.prep || '', foods: m.foods };
       }));
       const before = actual ? clone(actual) : null;
+      const swapped = enforceNamed(named, next, before);
+      if (swapped.length) msg.swapped = swapped;
       const d = diffNames(before, next);
       // same foods/grams/times (only a title reworded) → save quietly, no badge/undo entry
       if (!d.names.length && !d.removed.length && before && !sameList(before, next)) writeMeals(next);
@@ -433,10 +519,66 @@
       msg.ask = true;
     }
     if (!msg.text) msg.text = ops.length ? 'עדכנתי את הזיכרון.' : 'לא שיניתי כלום.';
+    const missing = missingNotes(named, msg.change ? change(msg.change) : null);
+    if (missing.length) { msg.missing = missing; msg.ask4 = text; }
     chat.messages.push(msg);
     chat.messages = chat.messages.slice(-60);
     persist();
     return msg;
+  }
+
+  function lastUser() {
+    const msgs = chat.messages;
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return msgs[i];
+    return null;
+  }
+  // v53: the user named a product we have (found) but the model put the
+  // generic food instead («פריכית אורז» for «פריכיות אנרג׳י») → swap it in,
+  // at the same calories. Model-independent: the code checks, not the prompt.
+  function enforceNamed(named, next, before) {
+    const Fd = F();
+    const out = [];
+    (named || []).filter(function (n) { return n.found && Fd.byId[n.found]; }).forEach(function (n) {
+      const want = Fd.byId[n.found];
+      const has = next.some(function (m) { return (m.foods || []).some(function (f) { return f.dbId === want.id; }); });
+      if (has) return;
+      const first = String(n.phrase || '').split(' ')[0];
+      const gen = first ? Fd.matchFood(first) : null;
+      if (!gen || gen.id === want.id) return;
+      next.some(function (m, mi) {
+        const prev = byName(before, m.name);
+        if (prev && sameFoods(prev.foods, m.foods)) return false;
+        const k = (m.foods || []).findIndex(function (f) { return f.dbId === gen.id; });
+        if (k < 0) return false;
+        const meat = m.foods.some(function (f) { const x = Fd.byId[f.dbId]; return x && (x.tags || []).indexOf('meat') >= 0; });
+        if (meat && (want.tags || []).indexOf('dairy') >= 0) return false;
+        const sw = Fd.swapTo(m.foods[k], want.id);
+        if (!sw) return false;
+        const foods = m.foods.slice();
+        foods[k] = sw;
+        let dish = m.dish || '';
+        [gen.name].concat(gen.al || []).sort(function (a, b) { return b.length - a.length; }).some(function (a) {
+          if (a && dish.indexOf(a) >= 0) { dish = dish.split(a).join(want.name); return true; }
+          return false;
+        });
+        next[mi] = Object.assign({}, m, { foods: foods, dish: dish });
+        out.push({ from: gen.name, to: want.name, meal: m.name });
+        return true;
+      });
+    });
+    return out;
+  }
+  // v53: a named product we don't have → say so (and what we used instead)
+  function missingNotes(named, ch) {
+    const Fd = F();
+    return (named || []).filter(function (n) { return !n.found; }).map(function (n) {
+      const base = n.base ? Fd.byId[n.base] : null;
+      const used = !!(base && ch && !ch.undone && (ch.names || []).some(function (nm) {
+        const m = byName(ch.after, nm);
+        return m && (m.foods || []).some(function (f) { return f.dbId === base.id; });
+      }));
+      return { phrase: n.phrase, base: base ? base.name : '', used: used };
+    });
   }
 
   function retry(msgId) {
@@ -648,6 +790,12 @@
   }
 
   function reset() { chat = freshChat(); busy = false; persist(); }
+  // the latest model reply: the only one whose changes keep their «ביטול»
+  function latestModelId() {
+    const msgs = load().messages;
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'model') return msgs[i].error ? null : msgs[i].id;
+    return null;
+  }
 
   root.FitMenuChat = {
     MENU_NAME: MENU_NAME, MEM_MAX: MEM_MAX,
@@ -659,6 +807,9 @@
     undoChange: undoChange, undoSlot: undoSlot, changeLines: changeLines, todayLocked: todayLocked, activeChanges: activeChanges, undoAll: undoAll, canUndoAll: canUndoAll, undoMemory: undoMemory,
     highlights: highlights, change: change, changedNames: changedNames, chips: chips,
     currentMeals: currentMeals, SLOTS: SLOTS, slotName: slotName, normalizeSlots: normalizeSlots, diffNames: diffNames, savedMenu: savedMenu, sameMeal: sameMeal, requestBody: function (text, fresh) { load(); return requestBody(S().getState(), text, fresh); },
-    onChange: function (fn) { listeners.push(fn); }, onStream: function (fn) { streamListeners.push(fn); }, reset: reset
+    onChange: function (fn) { listeners.push(fn); }, onStream: function (fn) { streamListeners.push(fn); }, reset: reset,
+    HISTORY: HISTORY, IDLE_MS: IDLE_MS, newConversation: newConversation, latestModelId: latestModelId,
+    setClock: function (fn) { clock = typeof fn === 'function' ? fn : function () { return Date.now(); }; },
+    syncCustom: syncCustom, addProduct: addProduct, removeProduct: removeProduct, products: products
   };
 })(typeof window !== 'undefined' ? window : globalThis);

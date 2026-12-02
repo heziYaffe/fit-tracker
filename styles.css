@@ -2643,3 +2643,18 @@ body.is-chat .mem-sum { font-size: 0.76rem; }
 .mc-stats { gap: 4px; font-size: 0.72rem; }
 .mc-stats .mc-stat b { font-size: 0.76rem; }
 .mc-stats { flex-wrap: wrap; row-gap: 2px; overflow: visible; }
+
+/* v53: named products, «שיחה חדשה», «הוספת מוצר» */
+.mc-note.mc-missing { color: var(--warn, #f0b75a); }
+.mc-note.mc-named { color: var(--accent); }
+.mc-sys { margin: 2px auto 8px; font-size: 0.74rem; text-align: center; max-width: 90%; }
+.mc-chips .chip.mc-new { color: var(--text-muted); }
+.prod-code { display: flex; gap: 8px; align-items: flex-end; }
+.prod-code .field { flex: 1; margin-bottom: 0; }
+.prod-code .btn { min-height: 44px; }
+.prod-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.prod-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.prod-grid .field span { font-size: 0.74rem; white-space: nowrap; }
+.prod-grid .field input, .prod-grid .field select { width: 100%; min-height: 44px; box-sizing: border-box; }
+.prod-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; font-size: 0.86rem; }
+.prod-row .linkish { min-height: 44px; }

@@ -65,6 +65,9 @@
     { id: 'pita', name: 'פיתה', al: ['פיתה', 'פיתות', 'פיתה מלאה'], k: 275, p: 9.1, c: 55.7, f: 1.2, u: { n: 'פיתה', p: 'פיתות', g: 80 }, b: 80, mn: 40, mx: 160, st: 40, roles: ['bc', 'mc'], tags: ['gluten'], src: 'USDA' },
     { id: 'tortilla', name: 'טורטייה', al: ['טורטייה', 'טורטיה', 'לאפה', 'טורטיות'], k: 306, p: 8.2, c: 50, f: 8, u: { n: 'יחידה', p: 'יחידות', g: 60 }, b: 60, mn: 60, mx: 120, st: 60, roles: ['bc'], tags: ['gluten'], src: 'USDA' },
     { id: 'ricecake', name: 'פריכית אורז', al: ['פריכית', 'פריכיות', 'פריכיות אורז', 'פריכית אורז'], k: 387, p: 8, c: 81, f: 2.8, u: { n: 'פריכית', p: 'פריכיות', g: 9 }, b: 27, mn: 18, mx: 54, st: 9, roles: ['bc'], tags: [], src: 'USDA' },
+    // v53: a named product (Hazi asked for it by name); per 100 g from the
+    // Energy label / Open Food Facts 7290110560317, a 30 g bag
+    { id: 'energytri', name: 'פריכיות משולשות אנרג׳י', al: ["פריכיות אנרג'י", "פריכיות אנרג'י משולשות", "פריכיות משולשות אנרג'י", 'פריכיות משולשות', 'פריכית משולשת', "משולשות אנרג'י", "אנרג'י משולשות", "פריכיות משולשות מלח ים", 'פריכיות אנרגיה', 'פריכיות אנרגיה משולשות'], k: 444, p: 14.9, c: 65, f: 12.1, u: { n: 'שקית', p: 'שקיות', g: 30 }, units: { bag: 30 }, b: 30, mn: 30, mx: 60, st: 30, roles: ['bc'], tags: [], brand: true, src: "תווית אנרג'י (OFF 7290110560317)" },
     { id: 'oats', name: 'שיבולת שועל', al: ['שיבולת שועל', 'קוואקר', 'דייסת שיבולת שועל', 'דייסה', 'אוטמיל', 'פתיתי שיבולת שועל'], k: 379, p: 13.2, c: 67.7, f: 6.5, u: { n: 'כף', p: 'כפות', g: 10 }, units: { cup: 80, tbsp: 10 }, b: 50, mn: 30, mx: 100, st: 10, roles: ['bc'], tags: [], src: 'USDA' },
     { id: 'granola', name: 'גרנולה', al: ['גרנולה'], k: 471, p: 10, c: 64, f: 20, u: { n: 'כף', p: 'כפות', g: 12 }, units: { cup: 110, tbsp: 12 }, b: 36, mn: 24, mx: 72, st: 12, roles: [], tags: ['gluten'], src: 'USDA' },
     { id: 'cornflakes', name: 'קורנפלקס', al: ['קורנפלקס', 'דגני בוקר', 'צ׳יריוס', 'כריות'], k: 357, p: 7.5, c: 84, f: 0.4, units: { cup: 30 }, b: 40, mn: 30, mx: 80, st: 10, roles: [], tags: [], src: 'USDA' },
@@ -209,7 +212,7 @@
 
   // alias index: normalized alias → food id, longest first
   const ALIASES = [];
-  DB.forEach(function (f) {
+  function indexAliases(f) {
     const seen = {};
     [f.name].concat(f.al || []).forEach(function (a) {
       const n = norm(a).replace(/"/g, '').replace(/'/g, '');
@@ -217,7 +220,8 @@
       seen[n] = 1;
       ALIASES.push({ a: n, id: f.id });
     });
-  });
+  }
+  DB.forEach(indexAliases);
   ALIASES.sort(function (x, y) { return y.a.length - x.a.length; });
 
   function bare(s) { return norm(s).replace(/"/g, '').replace(/'/g, ''); }
@@ -669,7 +673,7 @@
   }
 
   function candidates(role, prefs, mealHas) {
-    return DB.filter(function (f) { return (f.roles || []).indexOf(role) >= 0 && allowed(f, prefs, mealHas); });
+    return DB.filter(function (f) { return !f.brand && !f.custom && (f.roles || []).indexOf(role) >= 0 && allowed(f, prefs, mealHas); });
   }
 
   function hasOf(foods) {
@@ -1054,6 +1058,142 @@
   }
   const ROLE_NAMES = { bp: 1, bc: 1, mp: 1, mc: 1, veg: 1, fat: 1, sp: 1, fruit: 1, nut: 1 };
 
+  // ---------- v53: the user's own products («המוצרים שלי») ----------
+  // A product the table does not have (scanned by barcode or typed from the
+  // label) becomes a normal table food: it is in the chat catalog (so the
+  // model may pick it and the server's dbId enum allows it), menuFromSpec
+  // resolves it, and food logging matches its name. Never used by the
+  // rule-based menu or as a stand-in (candidates() skips custom foods).
+  // spec: { id, name, al?, k, p, c, f, g (grams per unit), un? (unit word),
+  //         tags?, roles?, code?, src? }
+  function guessRoles(k, p, c, f) {
+    k = Number(k) || (p * 4 + c * 4 + f * 9) || 1;
+    if (p * 4 / k >= 0.3) return ['bp', 'sp'];
+    if (f * 9 / k >= 0.55) return ['nut'];
+    return ['bc'];
+  }
+  function customFood(spec) {
+    if (!spec || !spec.name) return null;
+    const num = function (v, lo, hi) { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 10) / 10 : null; };
+    const k = num(spec.k, 0, 950), p = num(spec.p, 0, 100), c = num(spec.c, 0, 100), f = num(spec.f, 0, 100);
+    if (k == null || p == null || c == null || f == null) return null;
+    const g = Math.round(num(spec.g, 1, 1000) || 100);
+    const name = String(spec.name).replace(/\s+/g, ' ').trim().slice(0, 60);
+    const id = /^c_[a-z0-9]{2,24}$/.test(String(spec.id || '')) ? spec.id : 'c_' + (spec.code ? String(spec.code).replace(/\D/g, '').slice(-13) : hashId(name));
+    const un = String(spec.un || '').trim().slice(0, 12) || 'מנה';
+    const roles = Array.isArray(spec.roles) && spec.roles.some(function (r) { return ROLE_NAMES[r]; })
+      ? spec.roles.filter(function (r) { return ROLE_NAMES[r]; }) : guessRoles(k, p, c, f);
+    const tags = (Array.isArray(spec.tags) ? spec.tags : []).filter(function (t) { return t === 'dairy' || t === 'meat' || t === 'gluten' || t === 'fish'; });
+    return {
+      id: id, name: name, al: (spec.al || []).map(String).filter(Boolean).slice(0, 8), k: k, p: p, c: c, f: f,
+      u: { n: un, p: un, g: g }, b: g, mn: g, mx: g * 3, st: g, roles: roles, tags: tags,
+      custom: true, code: spec.code ? String(spec.code) : '', src: String(spec.src || (spec.code ? 'Open Food Facts ' + spec.code : 'תווית (הוזן ידנית)'))
+    };
+  }
+  function hashId(t) {
+    let h = 5381;
+    for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  // the stored shape (settings.customFoods) from a food
+  function customSpec(food) {
+    return { id: food.id, name: food.name, al: food.al || [], k: food.k, p: food.p, c: food.c, f: food.f, g: food.u.g, un: food.u.n, roles: food.roles, tags: food.tags, code: food.code || '', src: food.src };
+  }
+  let customIds = [];
+  function setCustomFoods(list) {
+    // drop the old ones
+    if (customIds.length) {
+      const old = {};
+      customIds.forEach(function (id) { old[id] = 1; delete byId[id]; });
+      for (let i = DB.length - 1; i >= 0; i--) if (old[DB[i].id] && DB[i].custom) DB.splice(i, 1);
+      for (let i = ALIASES.length - 1; i >= 0; i--) if (old[ALIASES[i].id]) ALIASES.splice(i, 1);
+    }
+    customIds = [];
+    (Array.isArray(list) ? list : []).slice(0, 40).forEach(function (spec) {
+      const food = customFood(spec);
+      if (!food || byId[food.id]) return;
+      DB.push(food);
+      byId[food.id] = food;
+      indexAliases(food);
+      customIds.push(food.id);
+    });
+    ALIASES.sort(function (x, y) { return y.a.length - x.a.length; });
+    return customIds.map(function (id) { return byId[id]; });
+  }
+  function customFoods() { return customIds.map(function (id) { return byId[id]; }).filter(Boolean); }
+  // An Open Food Facts item (offItem) → a stored spec
+  function specFromProduct(item) {
+    if (!item || !item.per100) return null;
+    return { name: item.name, k: item.per100.k, p: item.per100.p, c: item.per100.c, f: item.per100.f, g: item.grams || 100, code: item.code || '', un: item.grams && item.grams !== 100 ? 'מנה' : '' };
+  }
+
+  // A product the user names that the table only half knows: «פריכיות
+  // מותג X» → the table has «פריכיות» (rice cakes) but not the brand words.
+  // Returns [{ phrase, base: food id|null, found: food id|null }]:
+  //   found → the whole name matched a table food (a product we have)
+  //   base only → we would fall back to a generic food (say so to the user)
+  const STOP = {};
+  ('של עם בלי במקום את גם רק אני רוצה תוסיף תכניס תשים תחליף תוריד תעשה בבקשה תן לי לו לה מה זה הזה הזאת אותו אותה אותם ' +
+    'ארוחת ארוחה בארוחה בארוחת בוקר בבוקר צהריים בצהריים ערב בערב ביניים לביניים בביניים לפני אחרי אימון השינה שינה הבוקר הערב ' +
+    'תפריט בתפריט לתפריט מנה במנה מנות אחת אחד שתי שני שתיים שלוש כמה קצת יותר פחות הרבה היום מחר כל יום כל כמו או ו גרם ג גר ' +
+    'רגיל רגילה רגילים רגילות קטן קטנה גדול גדולה טרי טריה טריים מלא מלאה דל דלה קל קלה ביתי ביתית אפוי אפויה מבושל מבושלת ' +
+    'שלי שלך אז אבל כי ש יש אין טוב טעים פעם פעמיים ליום ביום בשבוע עכשיו שם פה כאן במקומו במקומה ל ב מ ה').split(' ').forEach(function (w) { STOP[w] = 1; });
+  let VOCAB = null;
+  function vocab() {
+    if (VOCAB) return VOCAB;
+    VOCAB = {};
+    ALIASES.forEach(function (a) { a.a.split(' ').forEach(function (w) { VOCAB[w] = 1; }); });
+    return VOCAB;
+  }
+  function aliasAt(words, i) {
+    // the longest alias that starts at words[i] (a glued ה/ב/ל/ו/מ/ש prefix allowed)
+    let best = null;
+    const tryWith = function (first) {
+      const head = [first].concat(words.slice(i + 1));
+      for (let k = 0; k < ALIASES.length; k++) {
+        const aw = ALIASES[k].a.split(' ');
+        if (aw.length > head.length || (best && aw.length <= best.len)) continue;
+        let ok = true;
+        for (let j = 0; j < aw.length && ok; j++) ok = aw[j] === head[j];
+        if (ok) best = { id: ALIASES[k].id, len: aw.length };
+      }
+    };
+    tryWith(words[i]);
+    if (!best && words[i].length > 3 && /^[הבלומש]/.test(words[i])) { tryWith(words[i].slice(1)); if (best) best.strip = true; }
+    return best;
+  }
+  // A menu item switched to another food at about the same calories
+  function swapTo(item, id) {
+    const food = byId[id];
+    if (!food || !item) return null;
+    const kcal = Number(item.calories) || 0;
+    const g = kcal > 0 && food.k > 0 ? snap(food, kcal / food.k * 100) : food.b;
+    return toMenuFood(food, g, item.role || (food.roles || [])[0] || '');
+  }
+  function namedProducts(text) {
+    const words = bare(text).replace(/[,.!?;:()\[\]{}\/\\״"]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const out = [];
+    const V = vocab();
+    for (let i = 0; i < words.length; i++) {
+      const m = aliasAt(words, i);
+      if (!m) continue;
+      let j = i + m.len;
+      const extra = [];
+      while (j < words.length && extra.length < 3) {
+        const w = words[j];
+        if (STOP[w] || /^\d/.test(w) || isQtyWord(w) || V[w] || (w.length > 2 && V[w.slice(1)]) || aliasAt(words, j)) break;
+        extra.push(w);
+        j++;
+      }
+      const food = byId[m.id];
+      const phrase = [m.strip ? words[i].slice(1) : words[i]].concat(words.slice(i + 1, j)).join(' ');
+      if (extra.length) out.push({ phrase: phrase, base: m.id, found: null });
+      else if (food && (food.custom || food.brand)) out.push({ phrase: phrase, base: null, found: m.id });
+      i = j - 1;
+    }
+    return out;
+  }
+
   const FitFood = {
     DB: DB, byId: byId, norm: norm, splitSegments: splitSegments, matchFood: matchFood,
     parse: parse, parseAsync: parseAsync, parseSegment: parseSegment, registerResolver: registerResolver,
@@ -1065,7 +1205,8 @@
     menuFromSpec: menuFromSpec, catalog: catalog,
     slotsFor: slotsFor, blockedIds: blockedIds, fitPortions: fitPortions, sumMacros: sumMacros, textExcludes: textExcludes, dishName: dishName, mentionsBlocked: mentionsBlocked, extractDislikes: extractDislikes, termIds: termIds,
     COOK: COOK, cookInfo: cookInfo, cookAlt: cookAlt, cookStateOf: cookStateOf,
-    hasTextProvider: function () { return !!textProvider; }
+    hasTextProvider: function () { return !!textProvider; },
+    setCustomFoods: setCustomFoods, customFoods: customFoods, customFood: customFood, customSpec: customSpec, specFromProduct: specFromProduct, namedProducts: namedProducts, swapTo: swapTo
   };
   root.FitFood = FitFood;
   if (typeof module !== 'undefined' && module.exports) module.exports = FitFood;

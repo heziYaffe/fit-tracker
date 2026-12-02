@@ -1445,6 +1445,19 @@
           (M.currentMeals() ? '' : '<button type="button" class="btn sm" data-action="mc-basic">תפריט בסיסי בלי AI</button>') + '</div>' : '') + '</div>';
     }
     let extra = '';
+    // v53: «ביטול» only on what the latest reply changed; older replies keep
+    // the description (the header «ביטול הכל» still reverts the whole chat)
+    const canUndo = !M.latestModelId || M.latestModelId() === m.id;
+    if (m.swapped && m.swapped.length) {
+      extra += '<div class="mc-note mc-named">' + m.swapped.map(function (x) {
+        return 'שמתי ' + esc(x.to) + ' כמו שביקשת (במקום ' + esc(x.from) + ').';
+      }).join('<br>') + '</div>';
+    }
+    if (m.missing && m.missing.length) {
+      extra += '<div class="mc-note mc-missing">' + m.missing.map(function (x) {
+        return 'לא מצאתי במאגר את «' + esc(x.phrase) + '»' + (x.used && x.base ? ', אז שמתי ' + esc(x.base) + ' במקום.' : '.');
+      }).join('<br>') + ' <button type="button" class="linkish" data-action="mc-add-product" data-id="' + esc(m.id) + '">הוספת המוצר</button></div>';
+    }
     const ch = m.change ? M.change(m.change) : null;
     if (ch) {
       // v52: what changed, slot by slot: «ערב: X ← Y · ביטול»
@@ -1454,19 +1467,19 @@
           const what = l.removed ? 'הוסרה (' + esc(l.from) + ')' : (!l.from ? 'נוספה: ' + esc(l.to)
             : (l.from === l.to ? esc(l.to) + ' · כמויות עודכנו' : esc(l.from) + ' ← ' + esc(l.to)));
           return '<div class="mc-change' + (l.undone ? ' undone' : '') + '"><span><b>' + esc(l.name) + ':</b> ' + what + '</span>' +
-            (l.undone ? '<span class="muted">בוטל</span>' : '<button type="button" class="linkish" data-action="mc-undo-slot" data-id="' + esc(ch.id) + '" data-slot="' + esc(l.name) + '">ביטול</button>') + '</div>';
+            (l.undone ? '<span class="muted">בוטל</span>' : (canUndo ? '<button type="button" class="linkish" data-action="mc-undo-slot" data-id="' + esc(ch.id) + '" data-slot="' + esc(l.name) + '">ביטול</button>' : '')) + '</div>';
         }).join('') +
-          (lines.length > 1 && !ch.undone ? '<button type="button" class="linkish mc-undo-msg" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול כל השינויים בהודעה הזו</button>' : '') + '</div>';
+          (lines.length > 1 && !ch.undone && canUndo ? '<button type="button" class="linkish mc-undo-msg" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול כל השינויים בהודעה הזו</button>' : '') + '</div>';
       } else {
         extra += '<div class="mc-note"><span>' + (ch.before ? 'שונו: ' + esc(M.changedNames(ch).join(', ')) : 'נבנה תפריט חדש') + '</span>' +
-          (ch.undone ? ' · <span class="muted">בוטל</span>' : ' · <button type="button" class="linkish" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול</button>') + '</div>';
+          (ch.undone ? ' · <span class="muted">בוטל</span>' : (canUndo ? ' · <button type="button" class="linkish" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול</button>' : '')) + '</div>';
       }
       if (m.today === false && !ch.undone) extra += '<div class="mc-note muted">השינויים יחולו ממחר, כי היום כבר סימנת ארוחה.</div>';
     }
     if (m.mem && m.mem.length) {
       extra += '<div class="mc-note mem">' + m.mem.map(function (op) {
         return (op.op === 'add' ? 'נוסף לזיכרון: ' : 'הוסר מהזיכרון: ') + esc(op.text || (op.item && op.item.text) || '');
-      }).join('<br>') + (m.memUndone ? ' · <span class="muted">בוטל</span>' : ' · <button type="button" class="linkish" data-action="mc-mem-undo" data-id="' + esc(m.id) + '">בטל</button>') + '</div>';
+      }).join('<br>') + (m.memUndone ? ' · <span class="muted">בוטל</span>' : (canUndo ? ' · <button type="button" class="linkish" data-action="mc-mem-undo" data-id="' + esc(m.id) + '">בטל</button>' : '')) + '</div>';
     }
     return '<div class="mc-msg model' + (m.ask ? ' ask' : '') + '">' + esc(m.text) + extra + '</div>';
   }
@@ -1500,7 +1513,9 @@
     const shown = open ? msgs.slice(-40) : msgs.slice(-1);
     let log = '';
     if (!msgs.length) {
-      log = '<div class="mc-msg model">' + (hasMenu
+      const st = M.state ? M.state() : {};
+      if (st.autoReset) log += '<div class="mc-sys muted">שיחה חדשה · הקודמת נסגרה אחרי 6 שעות בלי הודעות. התפריט והזיכרון נשמרו.</div>';
+      log += '<div class="mc-msg model">' + (hasMenu
         ? 'התפריט שלך למעלה. כתוב מה לשנות, למשל «ערב קל יותר», ואעדכן אותו מיד.'
         : 'היי! ספר לי מה אתה אוהב, מה לא ומה ההרגלים שלך, ואבנה תפריט. אפשר גם ללחוץ על הצעה.') + '</div>';
     }
@@ -1508,7 +1523,8 @@
     if (busy) log += streamBubble(M.streamText(), M.streamAction ? M.streamAction() : '');
     const chips = avail && !busy ? '<div class="mc-chips">' + M.chips().map(function (c) {
       return '<button type="button" class="chip" data-action="mc-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
-    }).join('') + (hasMenu ? '<button type="button" class="chip" data-action="mc-fresh">תפריט חדש מאפס</button>' : '') + '</div>' : '';
+    }).join('') + (hasMenu ? '<button type="button" class="chip" data-action="mc-fresh">תפריט חדש מאפס</button>' : '') +
+      (msgs.length ? '<button type="button" class="chip mc-new" data-action="mc-new">שיחה חדשה</button>' : '') + '</div>' : '';
     const form = avail
       ? '<div class="mc-form"><textarea id="mc-input" rows="1" maxlength="500" enterkeyhint="send" placeholder="' + (hasMenu ? 'מה לשנות?' : 'מה בא לך לאכול?') + '">' + esc(ui.mcDraft || '') + '</textarea>' +
         '<button type="button" class="btn primary mc-send" data-action="mc-send"' + (busy ? ' disabled' : '') + '>שליחה</button></div>'
@@ -3311,6 +3327,7 @@
     } else if (type === 'weight') overlay.innerHTML = renderWeightSheet();
     else if (type === 'metrics') overlay.innerHTML = renderMetricsSheet();
     else if (type === 'confirm') overlay.innerHTML = renderConfirm();
+    else if (type === 'add-product') overlay.innerHTML = renderProductSheet();
     else if (type === 'badge') overlay.innerHTML = renderBadgeDialog();
     else if (type === 'food') overlay.innerHTML = renderFoodSheet();
     else if (type === 'start-kind') overlay.innerHTML = renderStartKindSheet();
@@ -3417,6 +3434,41 @@
       '<p class="hp-legend" style="margin-bottom:12px">מקור: הזנה ידנית. אם Whoop מחובר, המדדים מתמלאים אוטומטית.</p>' +
       '<div class="metrics-grid">' + fields + '</div>' +
       '<label class="field"><span>הערות</span><textarea id="metrics-notes" placeholder="הרגשה, איכות שינה…">' + esc(row.notes || '') + '</textarea></label>' +
+      '</div>';
+  }
+
+  // v53: «הוספת מוצר» — a product the table doesn't have, by barcode (Open
+  // Food Facts) or from the label; it joins the chat catalog and the log.
+  function prodDraft() { return ui.modal && ui.modal.type === 'add-product' ? ui.modal.props.draft : null; }
+  function readProdForm(d) {
+    ['name', 'un', 'g', 'k', 'p', 'c', 'f', 'code'].forEach(function (k) { const el = document.getElementById('prod-' + k); if (el) d[k] = el.value; });
+    const kind = document.getElementById('prod-kind');
+    if (kind) d.kind = kind.value;
+  }
+  function renderProductSheet() {
+    const d = prodDraft() || {};
+    const M = MCx();
+    const mine = M && M.products ? M.products() : [];
+    const num = function (key, label, step) {
+      return '<label class="field"><span>' + label + '</span><input type="number" min="0" step="' + (step || '0.1') + '" inputmode="decimal" id="prod-' + key + '" value="' + esc(d[key] == null ? '' : d[key]) + '" /></label>';
+    };
+    return '<div class="sheet" role="dialog" aria-label="הוספת מוצר"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>הוספת מוצר</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<p class="hp-legend">מוצר שאין במאגר: לפי ברקוד, או מהתווית (כל הערכים ל-100 גרם). אחרי ההוספה הצ׳אט ויומן האוכל יכירו אותו.</p>' +
+      '<div class="prod-code"><label class="field"><span>ברקוד</span><input type="text" inputmode="numeric" id="prod-code" value="' + esc(d.code || '') + '" placeholder="7290…" /></label>' +
+      '<button type="button" class="btn" data-action="prod-lookup">חיפוש</button></div>' +
+      '<label class="field"><span>שם</span><input type="text" id="prod-name" maxlength="60" value="' + esc(d.name || '') + '" /></label>' +
+      '<div class="prod-grid">' + num('k', 'קק״ל', '1') + num('p', 'חלבון') + num('c', 'פחמימה') + num('f', 'שומן') + '</div>' +
+      '<div class="prod-grid three">' +
+        '<label class="field"><span>יחידה</span><input type="text" id="prod-un" maxlength="12" value="' + esc(d.un || 'מנה') + '" /></label>' +
+        num('g', 'גרם ביחידה', '1') +
+        '<label class="field"><span>כשרות</span><select id="prod-kind"><option value=""' + (!d.kind ? ' selected' : '') + '>פרווה</option><option value="dairy"' + (d.kind === 'dairy' ? ' selected' : '') + '>חלבי</option><option value="meat"' + (d.kind === 'meat' ? ' selected' : '') + '>בשרי</option></select></label>' +
+      '</div>' +
+      '<button type="button" class="btn primary wide" data-action="prod-save">הוספה למוצרים שלי</button>' +
+      (mine.length ? '<div class="section-title"><h2>המוצרים שלי</h2></div><div class="list prod-list">' + mine.map(function (f) {
+        return '<div class="prod-row"><span>' + esc(f.name) + ' <span class="muted">· ' + Math.round(f.k) + ' קק״ל ל-100 ג׳</span></span>' +
+          '<button type="button" class="linkish" data-action="prod-remove" data-id="' + esc(f.id) + '">מחיקה</button></div>';
+      }).join('') + '</div>' : '') +
       '</div>';
   }
 
@@ -3764,6 +3816,7 @@
   /* ---------- top-level render ---------- */
 
   function render() {
+    if (MCx() && MCx().syncCustom) { try { MCx().syncCustom(); } catch (e) { /* ignore */ } }
     applyRecoveryTint();
     const main = document.getElementById('main');
     if (!main) return;
@@ -5192,6 +5245,57 @@
         okLabel: 'בנה תפריט חדש',
         onOk: function () { closeModal(); sendMenuChat('תבנה לי תפריט חדש מאפס', { fresh: true }); }
       });
+      return;
+    }
+    if (action === 'mc-new') {
+      // v53: start the conversation over; the menu and the memory stay
+      openModal('confirm', {
+        title: 'שיחה חדשה',
+        message: 'ההודעות הקודמות יימחקו ולא יישלחו יותר ל-AI. התפריט והזיכרון נשארים כמו שהם.',
+        okLabel: 'התחל שיחה חדשה',
+        cancelLabel: 'להשאיר',
+        onOk: function () { closeModal(); ui.mcSeen = null; if (MCx() && MCx().newConversation()) toast('התחלנו שיחה חדשה'); }
+      });
+      return;
+    }
+    if (action === 'mc-add-product') {
+      const M = MCx();
+      const msg = M ? M.messages().find(function (x) { return x.id === btn.dataset.id; }) : null;
+      const miss = msg && msg.missing && msg.missing[0];
+      openModal('add-product', { draft: { name: miss ? miss.phrase : '', un: 'מנה', g: '', k: '', p: '', c: '', f: '', kind: '', code: '' }, ask: msg ? msg.ask4 || '' : '' });
+      return;
+    }
+    if (action === 'prod-lookup') {
+      const d = prodDraft();
+      if (!d) return;
+      readProdForm(d);
+      const code = String(d.code || '').replace(/\D/g, '');
+      if (code.length < 8) { toast('מספר הברקוד מתחת לפס, 8–13 ספרות'); return; }
+      toast('מחפש…');
+      root.FitFood.lookupBarcode(code).then(function (item) {
+        if (!item || !item.per100) { toast('הברקוד לא נמצא · אפשר למלא מהתווית'); return; }
+        const cur = prodDraft();
+        if (!cur) return;
+        const r1 = function (v) { return Math.round((Number(v) || 0) * 10) / 10; };
+        Object.assign(cur, { name: item.name, g: item.grams || 100, k: Math.round(item.per100.k), p: r1(item.per100.p), c: r1(item.per100.c), f: r1(item.per100.f), code: code });
+        render();
+      }).catch(function () { toast('המאגר לא זמין כרגע · אפשר למלא מהתווית'); });
+      return;
+    }
+    if (action === 'prod-save') {
+      const d = prodDraft();
+      if (!d) return;
+      readProdForm(d);
+      const food = MCx() ? MCx().addProduct({ name: d.name, un: d.un, g: d.g, k: d.k, p: d.p, c: d.c, f: d.f, code: d.code, tags: d.kind ? [d.kind] : [] }) : null;
+      if (!food) { toast('חסר שם או ערך תזונתי (ל-100 גרם)'); return; }
+      const ask = ui.modal.props.ask;
+      closeModal();
+      if (ask && ui.menuChat) { ui.mcDraft = ask; render(); }
+      toast('נוסף למוצרים שלי' + (ask && ui.menuChat ? ' · שלח שוב את הבקשה' : ''));
+      return;
+    }
+    if (action === 'prod-remove') {
+      if (MCx() && MCx().removeProduct(btn.dataset.id)) { toast('המוצר הוסר'); render(); }
       return;
     }
     if (action === 'mc-retry') { if (MCx()) MCx().retry(btn.dataset.id); return; }
