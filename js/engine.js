@@ -1332,6 +1332,9 @@
     sessions.forEach(function (s) {
       if ((s.maxReps || 0) > bestAnyReps) bestAnyReps = s.maxReps;
     });
+    // v52: never done before → this sets the baseline, not a record (the
+    // same rule as the exercise screen and the history: the first session is «בסיס»)
+    if (!sessions.length) return { isPR: false, baseline: true, types: [], e1rm: epley1RM(w, r), prevMaxWeight: 0, prevMaxE1rm: 0, prevMaxHold: 0 };
     const bw = isBodyweightName(name) || sessions.some(function (s) { return s.bodyweight; });
     const bodyKg = bw ? bodyWeightOn(state, todayISO()) : 0;
     const estEff = epley1RM(w + bodyKg, r);

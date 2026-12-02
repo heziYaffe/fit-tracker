@@ -502,30 +502,74 @@
     return { ok: true, partial: skipped > 0 };
   }
   // v50: per-slot undo; a slot changed again later is left alone (partial)
-  function undoByName(ch, cur) {
+  // v52: `only` = one slot name (the «ביטול» on one line of the change note)
+  function undoByName(ch, cur, only) {
     let next = clone(cur);
     let done = 0, skipped = 0;
-    ch.names.forEach(function (n) {
+    const undone = ch.undoneNames || [];
+    const pick = function (n) { return undone.indexOf(n) < 0 && (only == null || n === only); };
+    const doneNames = [];
+    ch.names.filter(pick).forEach(function (n) {
       const i = next.findIndex(function (m) { return m.name === n; });
       const a = byName(ch.after, n), b = byName(ch.before, n);
       if (i < 0 || !sameContent(next[i], a)) { skipped++; return; }
       if (b) next[i] = clone(b); else next.splice(i, 1);
       done++;
+      doneNames.push(n);
     });
-    (ch.removed || []).forEach(function (n) {
+    (ch.removed || []).filter(pick).forEach(function (n) {
       if (byName(next, n)) { skipped++; return; }
       next.push(clone(byName(ch.before, n)));
       done++;
+      doneNames.push(n);
     });
     if (!done) return { ok: false, conflict: true };
     next = byTime(next);
     writeMeals(next.length ? next : null);
-    ch.undone = true;
+    ch.undoneNames = undone.concat(doneNames);
+    const all = ch.names.concat(ch.removed || []);
+    ch.undone = only == null || all.every(function (n) { return ch.undoneNames.indexOf(n) >= 0; });
     ch.partial = skipped > 0;
     persist();
     notify();
     return { ok: true, partial: skipped > 0 };
   }
+  // v52: undo one slot of a change («ערב: X ← Y · ביטול»)
+  function undoSlot(id, name) {
+    load();
+    const ch = chat.changes.find(function (c) { return c.id === id; });
+    if (!ch || ch.undone || !ch.names || !ch.before) return { ok: false };
+    if ((ch.undoneNames || []).indexOf(name) >= 0) return { ok: false };
+    const cur = currentMeals();
+    if (!cur) return { ok: false, conflict: true };
+    return undoByName(ch, cur, name);
+  }
+  // v52: one line per changed slot: { name, from, to, undone }
+  function dishOf(m) {
+    if (!m) return '';
+    if (m.dish) return m.dish;
+    const Fd = F();
+    return Fd && Fd.dishName ? Fd.dishName(m.foods || []) : (m.foods || []).map(function (f) { return f.name; }).join(', ');
+  }
+  function changeLines(ch) {
+    if (!ch || !ch.before || !ch.names) return [];
+    const undone = ch.undoneNames || [];
+    const out = ch.names.map(function (n) {
+      return { name: n, from: dishOf(byName(ch.before, n)), to: dishOf(byName(ch.after, n)), undone: ch.undone || undone.indexOf(n) >= 0 };
+    });
+    (ch.removed || []).forEach(function (n) {
+      out.push({ name: n, from: dishOf(byName(ch.before, n)), to: '', removed: true, undone: ch.undone || undone.indexOf(n) >= 0 });
+    });
+    return out;
+  }
+  // v52: today's menu already has an eaten meal → changes start tomorrow
+  function todayLocked() {
+    const St = S();
+    if (!savedMenu() || !St.getDayMenu) return false;
+    return eatenAny(St.getDayMenu(E().todayISO()));
+  }
+  function activeChanges() { load(); return chat.changes.filter(function (c) { return !c.undone; }).length; }
+
   function canUndoAll() {
     load();
     if (!chat.hasBase || !chat.changes.some(function (c) { return !c.undone; })) return false;
@@ -612,7 +656,7 @@
     state: load, messages: function () { return load().messages; }, isBusy: function () { return busy; }, streamText: function () { return streamText; }, streamAction: function () { return streamAction; },
     available: available, setProvider: function (fn) { provider = typeof fn === 'function' ? fn : null; },
     send: send, retry: retry, applyBasic: applyBasic,
-    undoChange: undoChange, undoAll: undoAll, canUndoAll: canUndoAll, undoMemory: undoMemory,
+    undoChange: undoChange, undoSlot: undoSlot, changeLines: changeLines, todayLocked: todayLocked, activeChanges: activeChanges, undoAll: undoAll, canUndoAll: canUndoAll, undoMemory: undoMemory,
     highlights: highlights, change: change, changedNames: changedNames, chips: chips,
     currentMeals: currentMeals, SLOTS: SLOTS, slotName: slotName, normalizeSlots: normalizeSlots, diffNames: diffNames, savedMenu: savedMenu, sameMeal: sameMeal, requestBody: function (text, fresh) { load(); return requestBody(S().getState(), text, fresh); },
     onChange: function (fn) { listeners.push(fn); }, onStream: function (fn) { streamListeners.push(fn); }, reset: reset

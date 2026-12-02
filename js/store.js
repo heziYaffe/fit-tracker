@@ -756,6 +756,28 @@
     return rows;
   }
 
+  // v52: fix the grams of a logged food; the day totals follow
+  function updateFoodLogGrams(id, grams) {
+    const row = (state.foodLog || []).find(function (r) { return r.id === id && !r.deletedAt; });
+    const g = Math.round(Number(grams) || 0);
+    if (!row || !(g > 0) || g === Number(row.grams)) return null;
+    const F = root.FitFood;
+    let next = null;
+    if (F && F.rescale && (row.dbId || row.per100 || Number(row.grams) > 0)) next = F.rescale(row, g);
+    if (!next) return null;
+    nutritionDelta(row.date, row, -1);
+    row.grams = g;
+    row.calories = Math.round(Number(next.calories) || 0);
+    row.protein = Math.round((Number(next.protein) || 0) * 10) / 10;
+    row.carbs = Math.round((Number(next.carbs) || 0) * 10) / 10;
+    row.fat = Math.round((Number(next.fat) || 0) * 10) / 10;
+    if (next.label) row.label = next.label;
+    nutritionDelta(row.date, row, 1);
+    touch(row);
+    commit();
+    return row;
+  }
+
   function listFoodLog(date) {
     return (state.foodLog || []).filter(function (r) { return r.date === date && !r.deletedAt; })
       .sort(function (a, b) { return String(a.at || '').localeCompare(String(b.at || '')); });
@@ -1094,6 +1116,7 @@
     addFoodLog: addFoodLog,
     listFoodLog: listFoodLog,
     removeFoodLog: removeFoodLog,
+    updateFoodLogGrams: updateFoodLogGrams,
     restoreFoodLog: restoreFoodLog,
     undeleteWorkout: undeleteWorkout,
     recentFoodLog: recentFoodLog,

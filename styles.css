@@ -2560,3 +2560,86 @@ body.kb-open .mc-chips { display: none; }
 .mc-menu .meal-dish { padding: 8px 11px; }
 .mc-menu .meal-dish-prep { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 body.is-chat .toast { bottom: calc(var(--mc-pad, 240px) + var(--kb, 0px) + 6px); }
+
+/* ---------- v52: menu chat — compact menu, clear changes, 44px targets ---------- */
+.mc-cta { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.mc-cta-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mc-cta-text span { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.35; }
+.mc-cta .btn { flex: none; min-height: 44px; }
+.mc-done { min-height: 44px; }
+.mc-banner {
+  margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; font-size: 0.85rem; line-height: 1.4;
+  background: color-mix(in srgb, var(--warning) 16%, var(--bg-card)); border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent); color: var(--text);
+}
+.mc-stats {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 6px; padding: 6px 2px;
+  font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.mc-stats .mc-stat { background: none; border: 0; padding: 0; display: inline; white-space: nowrap; }
+.mc-stats .mc-stat b { font-size: 0.86rem; color: var(--text); font-weight: 700; }
+.mc-stats .mc-stat.off b { color: var(--warning); }
+.mc-undo-all { min-height: 44px; padding: 0 2px; }
+.mc-menu .meal-card.compact { padding: 8px 11px; margin-bottom: 6px; }
+.meal-card.compact .meal-head { margin-bottom: 4px; }
+.meal-card.compact .meal-title { gap: 7px; }
+.meal-card.compact .meal-title .meal-totals { margin-inline-start: auto; font-size: 0.74rem; white-space: nowrap; flex: none; }
+.meal-card.compact .meal-title .mc-badge { margin-inline-start: 0; }
+.meal-card.compact .meal-dish { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 11px; }
+.meal-card.compact .meal-dish-name { font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.meal-card.compact .meal-dish .chev { color: var(--accent); flex: none; display: inline-block; transform: rotate(90deg); transition: transform .18s ease; }
+.meal-card.compact .meal-dish.open .chev { transform: rotate(-90deg); }
+.mc-handle { min-height: 44px; }
+.mc-chips .chip { min-height: 44px; padding: 6px 13px; }
+.mc-form textarea { min-height: 44px; }
+.mc-send { min-height: 44px; }
+.btn.sm { min-height: 44px; }
+.mc-note .linkish { min-height: 44px; padding: 0 6px; }
+.mc-changes { display: flex; flex-direction: column; gap: 0; }
+.mc-change { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); }
+.mc-change:first-child { border-top: 0; }
+.mc-change > span:first-child { min-width: 0; line-height: 1.35; color: var(--text); }
+.mc-change b { font-weight: 700; }
+.mc-change.undone > span:first-child { color: var(--text-dim); text-decoration: line-through; }
+.mc-change .linkish, .mc-change .muted { flex: none; }
+.mc-undo-msg { align-self: flex-start; }
+.mem-head { min-height: 48px; }
+.mem-sum { color: var(--text-muted); }
+.mem-help { margin: 8px 0 0; padding-inline-start: 18px; color: var(--text); font-size: 0.82rem; line-height: 1.5; opacity: 0.9; }
+.mem-row .btn, .mem-row .linkish { min-height: 44px; }
+.mc-msg.err p .muted { color: var(--text-muted); }
+body.mc-typing .mem-card,
+body.mc-typing .mc-undo-all,
+body.mc-typing .page-head .kicker { display: none; }
+body.mc-typing .mc-banner { padding: 5px 10px; font-size: 0.78rem; }
+
+/* v52: toast — short, at the top, out of the way; undo toasts stay by the thumb */
+.toast:not(.has-undo):not(.xp) {
+  top: calc(10px + var(--safe-t)); bottom: auto !important;
+  padding: 8px 14px; font-size: 0.84rem; font-weight: 650;
+  max-width: min(320px, calc(100% - 32px));
+}
+
+/* v52: logged food — grams editable in place; parse confirm */
+.ql-grams input { width: 64px; }
+.ql-step { min-width: 44px; min-height: 44px; padding: 0; font-weight: 800; }
+.ql-understood { margin: 10px 0 2px; font-size: 0.84rem; color: var(--text-muted); }
+.quick-log .ql-item:not(.miss) { grid-template-columns: 1fr; }
+.quick-log .ql-item:not(.miss) .ql-ctl { grid-column: 1; grid-row: auto; justify-content: flex-start; gap: 6px; }
+.quick-log .ql-item:not(.miss) .ql-ctl .icon-btn { margin-inline-start: auto; }
+.mc-stats { flex-wrap: nowrap; gap: 10px; overflow: hidden; font-size: 0.78rem; }
+/* v52: short phones — a shorter chat log so at least two meals stay in view */
+@media (max-height: 720px) {
+  body.is-chat .mc-log { max-height: 19vh; }
+  body.is-chat .page-head .kicker { display: none; }
+  body.is-chat .page-head h1 { font-size: 1.3rem; }
+}
+.mc-stats { gap: 8px; font-size: 0.74rem; justify-content: space-between; }
+.mc-stats .mc-stat b { font-size: 0.8rem; }
+.page-head .mc-undo-all { min-height: 44px; padding: 6px 10px; font-size: 0.8rem; color: var(--text-muted); }
+body.is-chat .mem-head { padding: 8px 12px; min-height: 44px; }
+body.is-chat .mem-card { margin-bottom: 8px; }
+body.is-chat .mem-sum { font-size: 0.76rem; }
+.toast:not(.has-undo) { pointer-events: none; }
+.mc-stats { gap: 4px; font-size: 0.72rem; }
+.mc-stats .mc-stat b { font-size: 0.76rem; }
+.mc-stats { flex-wrap: wrap; row-gap: 2px; overflow: visible; }

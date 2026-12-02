@@ -278,6 +278,7 @@
     }
     const pr = E().setIsPR(Store().getState(), ex.name, weight, reps, null, secs);
     const row = { weight: weight, reps: reps, secs: secs, at: nowMs(), pr: pr.isPR, prTypes: pr.types };
+    if (pr.baseline) row.baseline = true;
     commitRest();
     ex.sets.push(row);
     ex.skipped = false;
@@ -1074,7 +1075,14 @@
     // v51: one line per exercise — a later record set in the same workout
     // supersedes an earlier one (60×8 then 65×8 → just 65×8, both record types)
     const prs = [];
+    const baselines = [];
     session.exercises.forEach(function (ex) {
+      // v52: first time ever → «בסיס» (best set), not a record
+      const base = ex.sets.filter(function (s) { return s.baseline; });
+      if (base.length) {
+        const best = base.reduce(function (b, s) { return (s.secs || s.weight * 100 + s.reps) > (b.secs || b.weight * 100 + b.reps) ? s : b; }, base[0]);
+        baselines.push({ name: ex.name, weight: best.weight, reps: best.reps, secs: best.secs || 0 });
+      }
       let last = null;
       const types = [];
       ex.sets.forEach(function (s) {
@@ -1093,6 +1101,7 @@
       durationMin: payload.duration,
       volume: volume,
       prs: prs,
+      baselines: baselines,
       xp: (C().XP_RULES.workoutLogged || {}).xp || 40,
       exercises: payload.exercises,
       templateId: session.templateId || '',

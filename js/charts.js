@@ -58,7 +58,9 @@
     const innerH = H - padT - padB;
     const n = Math.max(values.length, 1);
     const gap = 6;
-    const barW = Math.max(8, (innerW - gap * (n - 1)) / n);
+    // v52: few bars stay bar-sized (one value was a full-width slab), centred
+    const barW = Math.min(40, Math.max(8, (innerW - gap * (n - 1)) / n));
+    const offX = Math.max(0, (innerW - (barW * n + gap * (n - 1))) / 2);
 
     let grid = '';
     [0, 0.5, 1].forEach(function (t) {
@@ -80,10 +82,18 @@
     values.forEach(function (v, i) {
       const num = Number(v) || 0;
       const h = nice ? (num / nice) * innerH : 0;
-      const x = padL + i * (barW + gap);
+      const x = padL + offX + i * (barW + gap);
       const y = padT + innerH - h;
       const fill = marks[i] ? '#ffc46b' : (num > 0 ? color : 'transparent');
       const tip = esc((labels[i] || '') + ' · ' + num);
+      if (values.length === 1) {
+        // a single value: a dot on a thin stem, not a bar
+        const cx = x + barW / 2;
+        bars += '<line x1="' + cx.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y1="' + (padT + innerH) + '" y2="' + y.toFixed(1) + '" stroke="' + color + '" stroke-opacity="0.35" stroke-width="2" />' +
+          '<circle class="chart-dot" cx="' + cx.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="6" fill="' + (marks[i] ? '#ffc46b' : color) + '" stroke="#0c0714" stroke-width="1" data-action="chart-tip" data-tip="' + tip + '" />';
+        bars += '<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" class="chart-label">' + esc(labels[i] || '') + '</text>';
+        return;
+      }
       bars += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(0, h).toFixed(1) + '" rx="6" fill="' + fill + '" data-action="chart-tip" data-tip="' + tip + '" />';
       if (marks[i]) {
         const sx = x + barW / 2;
@@ -124,7 +134,7 @@
     const marks = opts.marks || [];
 
     function xy(i, v) {
-      const x = padL + i * step;
+      const x = n === 1 ? padL + innerW / 2 : padL + i * step;
       const y = padT + innerH - ((v - niceLo) / span) * innerH;
       return { x: x, y: y };
     }
@@ -182,7 +192,7 @@
     const showEvery = Math.max(1, Math.ceil(n / 7));
     labels.forEach(function (lab, i) {
       if (i % showEvery !== 0 && i !== n - 1) return;
-      const x = padL + i * step;
+      const x = n === 1 ? padL + innerW / 2 : padL + i * step;
       xlabels += '<text x="' + x.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" class="chart-label">' + esc(lab) + '</text>';
     });
 

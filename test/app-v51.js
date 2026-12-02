@@ -46,6 +46,8 @@ assert(ctx.FitStore.getState().settings.displayName === '', 'fresh state has no 
 assert(ctx.FitEngine.homeGreeting ? !/Hazi/.test(JSON.stringify(ctx.FitEngine.homeGreeting(ctx.FitStore.getState(), new Date()))) : true, 'greeting has no name');
 
 // 5. live summary: one PR line per exercise (the last record set), types merged
+// (v52: a first-ever session is a baseline, so give both exercises a history)
+ctx.FitStore.addWorkout({ date: '2026-11-28', exercises: [{ name: 'לחיצת חזה', weight: 55, reps: 8, sets: 3 }, { name: 'סקוואט', weight: 70, reps: 5, sets: 3 }] });
 Live.start({ date: '2026-12-01' });
 Live.addExercise('לחיצת חזה');
 Live.setDraft({ weight: 60, reps: 8 }); Live.logSet();

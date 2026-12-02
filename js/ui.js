@@ -104,7 +104,7 @@
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(ui.toastTimer);
-    ui.toastTimer = setTimeout(function () { el.hidden = true; }, 2400);
+    ui.toastTimer = setTimeout(function () { el.hidden = true; }, 1900);
   }
 
   function commitPendingUndo() {
@@ -236,8 +236,14 @@
       '</div>';
   }
 
+  // v52: a signed-in (real) account never gets the demo-data invite
+  function signedInNow() {
+    const st = root.FitSync && FitSync.status ? FitSync.status() : null;
+    return !!(st && (st.signedIn || st.maybeSignedIn));
+  }
+
   function emptyDemoCta() {
-    if (Store.isDemoMode()) return '';
+    if (Store.isDemoMode() || signedInNow()) return '';
     const s = state();
     const has = (s.workouts && s.workouts.length) || (s.nutrition && s.nutrition.length) || (s.weights && s.weights.length);
     if (has) return '';
@@ -1310,7 +1316,9 @@
       }
       return '<div class="ql-item"><div class="ql-name">' + esc(it.label || it.name) + cookAltHtml(it) + '</div>' +
         '<div class="ql-macros">' + esc(macroLine(it)) + '</div>' +
-        '<div class="ql-ctl"><label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-ql-grams="' + i + '" value="' + (it.grams || '') + '" /> ג׳</label>' +
+        '<div class="ql-ctl"><button type="button" class="btn tiny ql-step" data-action="ql-step" data-i="' + i + '" data-d="-1" aria-label="פחות">−</button>' +
+        '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-ql-grams="' + i + '" value="' + (it.grams || '') + '" aria-label="גרמים" /> ג׳</label>' +
+        '<button type="button" class="btn tiny ql-step" data-action="ql-step" data-i="' + i + '" data-d="1" aria-label="יותר">+</button>' +
         '<button type="button" class="icon-btn" data-action="ql-del" data-i="' + i + '" aria-label="הסרה">×</button></div></div>';
     }).join('');
     const ok = items.filter(function (it) { return !it.unmatched; });
@@ -1324,7 +1332,7 @@
         '<button type="button" class="btn tiny" data-action="ql-code-go">חיפוש</button></div>' : '') +
       '<div class="live-actions"><button type="button" class="btn primary" data-action="ql-parse"' + (q.busy ? ' disabled' : '') + '>' + (q.busy ? 'מחשב…' : 'חישוב') + '</button>' +
       (items.length ? '<button type="button" class="btn" data-action="ql-clear">ניקוי</button>' : '') + '</div>' +
-      (rows ? '<div class="ql-list">' + rows + '</div>' : '') +
+      (rows ? '<p class="ql-understood">' + (ok.length ? 'זה מה שהבנתי · אפשר לתקן גרמים לפני שמוסיפים' : 'לא הבנתי את זה עדיין') + '</p><div class="ql-list">' + rows + '</div>' : '') +
       (ok.length ? '<p class="ql-total">סה״כ: ' + esc(macroLine(tot)) + '</p>' +
         '<button type="button" class="btn primary wide" data-action="ql-add" data-date="' + date + '">הוספה ליומן</button>' : '') +
       (recents.length && !items.length ? '<div class="field"><span class="kicker">אכלת לאחרונה · לחיצה מוסיפה שוב</span><div class="food-chips">' +
@@ -1343,9 +1351,12 @@
     return '<section class="card"><div class="section-title" style="margin-top:0"><h2>נרשם ' + (date === E.todayISO() ? 'היום' : 'ביום הזה') + '</h2>' +
       (tot ? '<span class="kicker">' + esc(Math.round(tot.calories) + ' קק״ל · ' + Math.round(tot.protein) + ' חל׳') + '</span>' : '') + '</div>' +
       rows.map(function (r) {
+        // v52: the grams of a logged food can be fixed in place
+        const g = Number(r.grams) || 0;
         return '<div class="ql-item"><div class="ql-name">' + esc(r.label || r.name) + cookAltHtml(r) + '</div>' +
           '<div class="ql-macros">' + esc(macroLine(r)) + '</div>' +
-          '<div class="ql-ctl"><button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לקבועים</button>' +
+          '<div class="ql-ctl">' + (g > 0 ? '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-log-grams="' + esc(r.id) + '" value="' + g + '" aria-label="גרמים" /> ג׳</label>' : '') +
+          '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לקבועים</button>' +
           '<button type="button" class="icon-btn" data-action="ql-remove" data-id="' + esc(r.id) + '" aria-label="מחיקה">×</button></div></div>';
       }).join('') + '</section>';
   }
@@ -1371,10 +1382,12 @@
         '<div class="mem-row"><span class="mem-state">' + (dirty ? 'לא נשמר' : 'נשמר') + '</span>' +
         '<button type="button" class="btn primary sm" data-action="mem-save">שמירה</button>' +
         '<button type="button" class="linkish" data-action="mem-cancel">ביטול</button></div>' +
-        '<p class="hp-legend">כתוב חופשי, כמו הוראות קבועות: מה אתה לא אוכל, מה אוהב, הרגלים ולוח זמנים. ' +
-        'זה נשלח ל-AI כמו שהוא עם כל הודעה, וה-AI מוסיף או מוחק כאן שורות לפי מה שאתה כותב בצ׳אט. בלי פרטים מזהים.</p>';
+        '<ul class="mem-help"><li>שורה לכל דבר: מה לא אוכל, מה אוהב, הרגלים ושעות.</li>' +
+        '<li>נשלח ל-AI עם כל הודעה, כמו שהוא.</li>' +
+        '<li>גם מה שתכתוב בצ׳אט («אני לא אוכל טונה») יתווסף לכאן.</li>' +
+        '<li>בלי שם, טלפון או פרטים מזהים.</li></ul>';
     }
-    const sum = list.length ? list.slice(0, 3).join(' · ') + (list.length > 3 ? ' …' : '') : 'עוד ריק';
+    const sum = list.length ? list.slice(0, 3).join(' · ') + (list.length > 3 ? ' …' : '') : 'עוד ריק · לחץ כדי לכתוב מה חשוב לך באוכל';
     return '<section class="card mem-card' + (open ? ' open' : '') + (dirty ? ' dirty' : '') + '"><button type="button" class="mem-head" data-action="mem-toggle" aria-expanded="' + open + '">' +
       '<span class="mem-title"><strong>מה אני יודע עליך</strong> <span class="mem-count">' + list.length + '</span>' +
       (open ? '' : '<span class="mem-sum">' + esc(sum) + '</span>') + '</span><span class="chev" aria-hidden="true">‹</span></button>' + body + '</section>';
@@ -1424,17 +1437,31 @@
     const M = MCx();
     if (m.role === 'user') return '<div class="mc-msg user">' + esc(m.text) + '</div>';
     if (m.error) {
-      return '<div class="mc-msg model err"><p>ה-AI לא הצליח לענות. ' + esc(m.text) + '</p>' +
+      // v52: one clear line, no "the AI failed. The AI is unavailable." echo
+      const why = String(m.text || '');
+      const generic = !why || /AI לא זמין|לא הצליח|ממשיכים בלי/.test(why);
+      return '<div class="mc-msg model err"><p>לא הצלחתי לענות כרגע.' + (generic ? '' : ' <span class="muted">' + esc(why) + '</span>') + '</p>' +
         (isLast ? '<div class="mc-row"><button type="button" class="btn primary sm" data-action="mc-retry" data-id="' + esc(m.id) + '">נסה שוב</button>' +
           (M.currentMeals() ? '' : '<button type="button" class="btn sm" data-action="mc-basic">תפריט בסיסי בלי AI</button>') + '</div>' : '') + '</div>';
     }
     let extra = '';
     const ch = m.change ? M.change(m.change) : null;
     if (ch) {
-      const names = M.changedNames(ch);
-      extra += '<div class="mc-note">' + (ch.before ? 'שונו: ' + esc(names.join(', ')) : 'נבנה תפריט חדש') +
-        (ch.undone ? ' · <span class="muted">בוטל</span>' : ' · <button type="button" class="linkish" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול השינוי</button>') + '</div>';
-      if (m.today === false && !ch.undone) extra += '<div class="mc-note muted">היום כבר סימנת ארוחה, אז השינוי יחול ממחר.</div>';
+      // v52: what changed, slot by slot: «ערב: X ← Y · ביטול»
+      const lines = M.changeLines ? M.changeLines(ch) : [];
+      if (ch.before && lines.length) {
+        extra += '<div class="mc-note mc-changes">' + lines.map(function (l) {
+          const what = l.removed ? 'הוסרה (' + esc(l.from) + ')' : (!l.from ? 'נוספה: ' + esc(l.to)
+            : (l.from === l.to ? esc(l.to) + ' · כמויות עודכנו' : esc(l.from) + ' ← ' + esc(l.to)));
+          return '<div class="mc-change' + (l.undone ? ' undone' : '') + '"><span><b>' + esc(l.name) + ':</b> ' + what + '</span>' +
+            (l.undone ? '<span class="muted">בוטל</span>' : '<button type="button" class="linkish" data-action="mc-undo-slot" data-id="' + esc(ch.id) + '" data-slot="' + esc(l.name) + '">ביטול</button>') + '</div>';
+        }).join('') +
+          (lines.length > 1 && !ch.undone ? '<button type="button" class="linkish mc-undo-msg" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול כל השינויים בהודעה הזו</button>' : '') + '</div>';
+      } else {
+        extra += '<div class="mc-note"><span>' + (ch.before ? 'שונו: ' + esc(M.changedNames(ch).join(', ')) : 'נבנה תפריט חדש') + '</span>' +
+          (ch.undone ? ' · <span class="muted">בוטל</span>' : ' · <button type="button" class="linkish" data-action="mc-undo" data-id="' + esc(ch.id) + '">ביטול</button>') + '</div>';
+      }
+      if (m.today === false && !ch.undone) extra += '<div class="mc-note muted">השינויים יחולו ממחר, כי היום כבר סימנת ארוחה.</div>';
     }
     if (m.mem && m.mem.length) {
       extra += '<div class="mc-note mem">' + m.mem.map(function (op) {
@@ -1504,22 +1531,26 @@
     if (meals) {
       const tot = Store.menuTotals({ meals: meals });
       const r = Math.round;
+      // v52: the four day totals on one compact line (was four boxes); the
+      // fraction is isolated LTR so it reads 147/150, not 150/147 or "65/"
       const stat = function (label, v, goal) {
         const off = goal ? Math.abs(v - goal) / goal > 0.12 : false;
-        return '<span class="mc-stat' + (off ? ' off' : '') + '"><b>' + ltr(String(r(v))) + '</b><small>/' + ltr(String(goal)) + '</small><em>' + label + '</em></span>';
+        return '<span class="mc-stat' + (off ? ' off' : '') + '">' + label + ' <b dir="ltr">' + r(v) + (goal ? '/' + r(goal) : '') + '</b></span>';
       };
-      menuHtml = '<div class="mc-macros">' + stat('חלבון', tot.protein, t.protein) + stat('קק״ל', tot.calories, t.calories) +
-        stat('פחמימה', tot.carbs, t.carbs) + stat('שומן', tot.fat, t.fat) + '</div>' +
-        (M.canUndoAll() ? '<button type="button" class="linkish mc-undo-all" data-action="mc-undo-all">↺ ביטול כל השינויים מהשיחה</button>' : '') +
+      menuHtml = '<div class="mc-stats" aria-label="סה״כ ליום מול היעד">' + stat('חל׳', tot.protein, t.protein) + stat('קק״ל', tot.calories, t.calories) +
+        stat('פחמ׳', tot.carbs, t.carbs) + stat('שומן', tot.fat, t.fat) + '</div>' +
         meals.map(function (meal, i) {
-          return mealDishCard(meal, 'c' + i, { cls: hl[i] ? 'mc-' + hl[i] : '', badge: hl[i] === 'fresh' ? 'עודכן' : '' });
+          return mealDishCard(meal, 'c' + i, { compact: true, cls: hl[i] ? 'mc-' + hl[i] : '', badge: hl[i] === 'fresh' ? 'עודכן' : '' });
         }).join('');
     } else {
       menuHtml = '<div class="card empty mc-empty"><p>עוד אין תפריט. כתוב למטה מה בא לך, או לחץ «תבנה לי תפריט».</p></div>';
     }
+    const banner = meals && M.todayLocked && M.todayLocked()
+      ? '<div class="mc-banner" role="status">השינויים יחולו ממחר · היום כבר סימנת ארוחה, אז תפריט היום נשאר כמו שהוא.</div>' : '';
     return pageHead('<div><p class="kicker">התפריט שלי · כל השבוע</p><h1>תפריט בצ׳אט</h1></div>',
-      '<button type="button" class="btn" data-action="mc-close">סיום</button>', { noGear: true }) +
-      renderMemoryCard() + '<div class="mc-menu">' + menuHtml + '</div><div class="mc-spacer"></div>' + renderChatSheet();
+      (M.canUndoAll() ? '<button type="button" class="btn mc-undo-all" data-action="mc-undo-all" aria-label="ביטול כל השינויים מהשיחה">↺ ביטול הכל</button>' : '') +
+      '<button type="button" class="btn mc-done" data-action="mc-close">סיום</button>', { noGear: true }) +
+      banner + renderMemoryCard() + '<div class="mc-menu">' + menuHtml + '</div><div class="mc-spacer"></div>' + renderChatSheet();
   }
 
   function afterMenuChatRender(keep) {
@@ -1529,12 +1560,32 @@
     if (sheet) document.documentElement.style.setProperty('--mc-pad', (sheet.offsetHeight + 12) + 'px');
     const ta = document.getElementById('mc-input');
     if (ta) { ta.style.height = 'auto'; ta.style.height = Math.min(96, ta.scrollHeight) + 'px'; }
+    // v52: a reply that changed the menu → bring the changed meal into view
+    const M = MCx();
+    const msgs = M ? M.messages() : [];
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === 'model' && last.change && ui.mcSeen !== last.id) {
+      const first = ui.mcSeen == null && !ui.mcFollow;
+      ui.mcSeen = last.id;
+      if (!first) scrollToChangedMeal();
+    } else if (last && ui.mcSeen == null) ui.mcSeen = last.id;
     if (keep) {
       const el = document.getElementById(keep.id);
       if (el) {
         try { el.focus({ preventScroll: true }); if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch (e) { /* ignore */ }
       }
     }
+  }
+
+  function scrollToChangedMeal() {
+    const card = document.querySelector('.mc-menu .meal-card.mc-fresh');
+    if (!card) return;
+    const sheet = document.getElementById('mc-sheet');
+    const bottom = sheet ? sheet.getBoundingClientRect().top : window.innerHeight;
+    const r = card.getBoundingClientRect();
+    if (r.top >= 8 && r.bottom <= bottom - 8) return;
+    const room = Math.max(0, bottom - r.height);
+    try { window.scrollTo({ top: Math.max(0, window.scrollY + r.top - Math.max(12, room / 2)), behavior: reducedMotion() ? 'auto' : 'smooth' }); } catch (e) { /* ignore */ }
   }
 
   function syncViewport() {
@@ -1554,6 +1605,7 @@
     if (!M || !String(text || '').trim()) return;
     if (M.isBusy()) { toast('רגע, עוד עונה על ההודעה הקודמת'); return; }
     ui.mcOpen = true;
+    ui.mcFollow = true;
     M.send(text, opts);
     haptic(8);
   }
@@ -1572,6 +1624,17 @@
         '<div class="meal-food-side">' + Math.round((f.protein || 0) * q) + ' חל׳ · ' + Math.round((f.calories || 0) * q) + ' קק״ל' +
         (opts.itemAction ? ' ' + opts.itemAction(f, fi) : '') + '</div></div>';
     }).join('');
+    // v52: in the chat, two short lines: name · time · macros, then the dish
+    if (opts.compact) {
+      return '<div class="meal-card compact ' + (opts.cls || '') + '" data-slot="' + esc(meal.name) + '">' +
+        '<div class="meal-head"><div class="meal-title"><strong>' + esc(meal.name) + '</strong>' +
+        (meal.time ? '<span class="meal-time">' + ltr(meal.time) + '</span>' : '') +
+        (opts.badge ? '<span class="mc-badge">' + esc(opts.badge) + '</span>' : '') +
+        '<span class="meal-totals"><b>' + Math.round(mt.protein) + '</b> חל׳ · <b>' + Math.round(mt.calories) + '</b> קק״ל</span></div></div>' +
+        '<button type="button" class="meal-dish' + (open ? ' open' : '') + '" data-action="meal-toggle" data-key="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        '<span class="meal-dish-name">' + esc(dish || 'ארוחה') + '</span><span class="chev" aria-hidden="true">‹</span></button>' +
+        (open ? '<div class="meal-foods">' + foods + '</div>' : '') + '</div>';
+    }
     // v50: name · time · badge on one line, macros on a compact line below
     const head = '<div class="meal-head"><div class="meal-title"><strong>' + esc(meal.name) + '</strong>' +
       (meal.time ? '<span class="meal-time">' + ltr(meal.time) + '</span>' : '') +
@@ -1635,6 +1698,7 @@
       '<h2>' + esc(title) + '</h2>' +
       '<button type="button" class="btn" data-action="shift-day" data-delta="1" aria-label="היום הבא" ' + (isToday ? 'disabled' : '') + '>←</button>' +
       '</div>' +
+      menuFirstRunCta(date) +
       renderQuickLog(date) +
       renderFoodLogList(date) +
       renderTodayMeals(date) +
@@ -2367,7 +2431,7 @@
     const demoCard = Store.isDemoMode()
       ? '<section class="card demo-cta"><h2>מצב דמו</h2><p class="hp-legend" style="margin-bottom:12px">מוצגים נתוני הדגמה. הנתונים האמיתיים שמורים בנפרד ולא הוחלפו.</p>' +
         '<button type="button" class="btn wide" data-action="exit-demo">צא ממצב דמו</button></section>'
-      : '<section class="card demo-cta"><h2>נתוני דמו</h2><p class="hp-legend" style="margin-bottom:12px">טעינת הדמו לא מוחקת ולא דורסת את הנתונים האמיתיים. אפשר לצאת בכל רגע.</p>' +
+      : signedInNow() ? '' : '<section class="card demo-cta"><h2>נתוני דמו</h2><p class="hp-legend" style="margin-bottom:12px">טעינת הדמו לא מוחקת ולא דורסת את הנתונים האמיתיים. אפשר לצאת בכל רגע.</p>' +
         '<button type="button" class="btn primary wide" data-action="enter-demo">טען נתוני דמו</button></section>';
     const themePref = getThemePref();
     const themeCard = '<section class="card"><h2>מראה</h2>' +
@@ -2636,9 +2700,10 @@
   function renderMenuList() {
     const list = Store.listMenus();
     if (!list.length) {
-      return '<div class="empty card">' + emptyArt('food') + '<p>עדיין אין תפריטים. בנו תבנית יומית (יום אימון / יום מנוחה) ואז יישמו אותה להיום.</p>' +
-        '<button type="button" class="btn primary" data-action="new-menu">תפריט חדש</button></div>';
+      return '<div class="empty card">' + emptyArt('food') + '<p>עדיין אין תפריט. ספר לי בצ׳אט מה אתה אוהב ונבנה אחד לכל השבוע.</p>' +
+        '<button type="button" class="btn primary" data-action="mc-open">בונים תפריט בצ׳אט</button></div>';
     }
+    const chatName = MCx() ? MCx().MENU_NAME : '';
     return list.map(function (menu) {
       const tot = Store.menuTotals(menu);
       const n = (menu.meals || []).length;
@@ -2648,8 +2713,7 @@
         '<div class="meta">' + n + ' ארוחות · ' + fmtMacros(tot, true) + (apply ? ' · ' + apply : '') + '</div></div>' +
         '<button type="button" class="btn primary tiny" data-action="apply-menu" data-id="' + esc(menu.id) + '">החל על היום</button>' +
         '<div class="actions">' +
-        '<button type="button" class="btn tiny" data-action="edit-menu" data-id="' + esc(menu.id) + '">עריכה</button>' +
-        '<button type="button" class="btn tiny" data-action="dup-menu" data-id="' + esc(menu.id) + '">שכפול</button>' +
+        (menu.name === chatName ? '<button type="button" class="btn tiny" data-action="mc-open">שינוי בצ׳אט</button>' : '') +
         '<button type="button" class="btn tiny danger" data-action="del-menu" data-id="' + esc(menu.id) + '">מחיקה</button>' +
         '</div></div>';
     }).join('');
@@ -2711,17 +2775,26 @@
       '<button type="button" class="btn primary wide" data-action="save-menu">שמירת תפריט</button>';
   }
 
+  // v52: no menu yet → the way in sits above the fold, not under the logger
+  function menuFirstRunCta(date) {
+    if (date !== E.todayISO() || !MCx() || Store.isDemoMode()) return '';
+    if ((Store.listMenus() || []).length || Store.getDayMenu(date)) return '';
+    return '<section class="card mc-cta"><div class="mc-cta-text"><strong>עוד אין לך תפריט</strong>' +
+      '<span>ספר לי בצ׳אט מה אתה אוהב, ונבנה תפריט לכל השבוע.</span></div>' +
+      '<button type="button" class="btn primary" data-action="mc-open">✨ בונים בצ׳אט</button></section>';
+  }
+
   function renderTodayMeals(date) {
     Store.autoApplyMenu(date);
     const day = Store.getDayMenu(date);
     const menus = Store.listMenus();
-    const header = '<div class="section-title"><h2>תפריט היום</h2>' +
-      '<button type="button" class="linkish" data-action="mc-open">✨ ' + (menus.length ? 'שינוי בצ׳אט' : 'בונים בצ׳אט') + '</button></div>' + renderMemoryCard();
+    // v52: the memory card lives only in the chat; the chat is the only way
+    // to build a menu (no manual builder)
+    const header = '<div class="section-title" id="today-menu"><h2>תפריט היום</h2>' +
+      '<button type="button" class="linkish" data-action="mc-open">✨ ' + (menus.length ? 'שינוי בצ׳אט' : 'בונים בצ׳אט') + '</button></div>';
     if (!day) {
-      return header + (menus.length ? renderMenuList() : '<div class="empty card">' + emptyArt('food') +
-        '<p>אין עדיין תפריט. ספר לי בצ׳אט מה אתה אוהב, מה לא ומה ההרגלים שלך, ונבנה אחד יחד.</p>' +
-        '<button type="button" class="btn primary" data-action="mc-open">בונים תפריט בצ׳אט</button>' +
-        '<button type="button" class="linkish" data-action="new-menu">או בנייה ידנית</button></div>');
+      if (!menus.length && menuFirstRunCta(date)) return '';
+      return header + (menus.length ? renderMenuList() : '<div class="empty card"><p>אין תפריט ליום הזה.</p></div>');
     }
     const eaten = (day.meals || []).filter(function (m) { return m.status === 'eaten'; }).length;
     const total = (day.meals || []).length;
@@ -2748,7 +2821,7 @@
       ' · חלבון עד כה ' + ltr(Math.round(Number(nut.protein) || 0) + ' / ' + pTarget) + '</p>' +
       '<p class="kicker" style="margin-bottom:8px">' + esc(day.menuName || '') + '</p>' +
       cards +
-      '<details class="card" style="margin-top:8px"><summary>החלפת תפריט או עריכה</summary>' + renderMenuList() + '</details>';
+      (menus.length > 1 || (menus[0] && MCx() && menus[0].name !== MCx().MENU_NAME) ? '<details class="card" style="margin-top:8px"><summary>תפריטים שמורים</summary>' + renderMenuList() + '</details>' : '');
   }
 
   const CARDIO_SESSION_KEY = 'hazi-fit-cardio-session';
@@ -3613,6 +3686,7 @@
           (ex.notes ? '<p class="hp-legend">' + esc(ex.notes) + '</p>' : '') +
           (suggest && !(isMaxReps(ex) && /שיא MAX/.test(suggest)) ? '<p class="suggest-reason">' + esc(suggest) + '</p>' : '') +
           (pr.isPR ? '<div class="live-pr">⭐ שיא חדש בסט הזה! ' + prTags(pr.types) + '</div>' : '') +
+          (pr.baseline && !ex.sets.length ? '<p class="hp-legend">פעם ראשונה בתרגיל הזה · היום קובעים בסיס.</p>' : '') +
           setList +
           (parkedNow ? '' : (function () {
             const wStep = E.weightStep ? E.weightStep(ex.name, sess.draft.weight) : 2.5;
@@ -3660,7 +3734,10 @@
     const sum = ui.liveSummary;
     if (!sum) return '';
     const prs = (sum.prs || []).map(function (p) {
-      return '<li>' + esc(p.name) + ' · ' + (p.secs ? formatSecs(p.secs) : (p.weight + '×' + p.reps)) + ' ' + prTags(p.types) + '</li>';
+      return '<li>' + esc(p.name) + ' · ' + (p.secs ? formatSecs(p.secs) : ltr(p.weight + '×' + p.reps)) + ' ' + prTags(p.types) + '</li>';
+    }).join('');
+    const bases = (sum.baselines || []).map(function (p) {
+      return '<li>' + esc(p.name) + ' · ' + (p.secs ? formatSecs(p.secs) : ltr(p.weight + '×' + p.reps)) + ' <span class="pr-tag dim">בסיס</span></li>';
     }).join('');
     return '<header class="page-head"><h1>אימון הושלם 💪</h1></header>' +
       '<section class="card">' +
@@ -3670,7 +3747,9 @@
       '<div class="metric-pill"><div class="label">שיאים</div><div class="value">' + (sum.prs || []).length + '</div></div>' +
       '<div class="metric-pill"><div class="label">תרגילים</div><div class="value">' + ((sum.exercises || []).length) + '</div></div>' +
       '</div>' +
-      (prs ? '<h2>שיאים שנשברו</h2><ul class="neglected-list">' + prs + '</ul>' : '<p class="hp-legend">אין שיאים חדשים הפעם, אבל כל אימון נספר.</p>') +
+      (prs ? '<h2>שיאים שנשברו</h2><ul class="neglected-list">' + prs + '</ul>' : '') +
+      (bases ? '<h2>נקבע בסיס</h2><p class="hp-legend">פעם ראשונה בתרגילים האלה. מהאימון הבא כל שיפור ייחשב שיא.</p><ul class="neglected-list">' + bases + '</ul>' : '') +
+      (!prs && !bases ? '<p class="hp-legend">אין שיאים חדשים הפעם, אבל כל אימון נספר.</p>' : '') +
       (sum.templateChanged && sum.templateId ? '<button type="button" class="btn primary wide" data-action="update-template-from-live">עדכון התבנית ' + esc(sum.templateName || '') + '</button>' : '') +'<button type="button" class="btn' + (sum.templateChanged && sum.templateId ? '' : ' primary') + ' wide" data-action="close-summary">למסך הבית</button>' +
       '</section>';
   }
@@ -4966,6 +5045,20 @@
       return;
     }
     if (action === 'ql-clear') { ui.quick = null; render(); return; }
+    if (action === 'ql-step') {
+      const q = qlState();
+      const i = Number(btn.dataset.i);
+      const it = q.items && q.items[i];
+      if (!it || it.unmatched) return;
+      const g = Number(it.grams) || 0;
+      const food = it.dbId && root.FitFood.byId ? root.FitFood.byId[it.dbId] : null;
+      const unit = food && food.u && food.u.g ? food.u.g : (food && food.pc ? food.pc : 0);
+      const step = unit && unit <= 250 ? unit : (g >= 200 ? 25 : 10);
+      const next = Math.max(step, g + Number(btn.dataset.d) * step);
+      q.items[i] = root.FitFood.rescale(it, next);
+      render();
+      return;
+    }
     if (action === 'ql-del') {
       const q = qlState();
       q.items.splice(Number(btn.dataset.i), 1);
@@ -5059,11 +5152,29 @@
       closeModal();
       ui.menuChat = true;
       ui.tab = 'nutrition';
+      ui.mcSeen = null;
+      ui.mcFollow = false;
+      ui.mcStartChanges = MCx() && MCx().activeChanges ? MCx().activeChanges() : 0;
+      ui.mcStartMenu = MCx() ? JSON.stringify(MCx().currentMeals() || null) : '';
       render();
       try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
       return;
     }
-    if (action === 'mc-close') { ui.menuChat = false; render(); return; }
+    if (action === 'mc-close') {
+      // v52: «סיום» lands on today's menu, with a word if it changed
+      const M = MCx();
+      const changed = !!M && JSON.stringify(M.currentMeals() || null) !== ui.mcStartMenu;
+      document.body.classList.remove('mc-typing');
+      ui.menuChat = false;
+      ui.nutritionDate = E.todayISO();
+      render();
+      const sec = document.getElementById('today-menu');
+      try {
+        if (sec) window.scrollTo(0, Math.max(0, window.scrollY + sec.getBoundingClientRect().top - 12));
+      } catch (e) { /* ignore */ }
+      if (changed) toast(M.todayLocked && M.todayLocked() ? 'התפריט עודכן · יחול ממחר' : 'התפריט עודכן');
+      return;
+    }
     if (action === 'mc-toggle') { ui.mcOpen = !(ui.mcOpen !== false); render(); return; }
     if (action === 'mc-send') {
       const ta = document.getElementById('mc-input');
@@ -5090,7 +5201,23 @@
       toast(r.ok ? (r.partial ? 'בוטל חלקית: חלק מהארוחות שונו שוב אחר כך' : 'השינוי בוטל') : 'אי אפשר לבטל: הארוחות האלה שונו שוב אחר כך');
       return;
     }
-    if (action === 'mc-undo-all') { if (MCx() && MCx().undoAll()) toast('התפריט חזר למה שהיה לפני השיחה'); return; }
+    if (action === 'mc-undo-slot') {
+      const r = MCx() && MCx().undoSlot ? MCx().undoSlot(btn.dataset.id, btn.dataset.slot) : { ok: false };
+      toast(r.ok ? btn.dataset.slot + ': חזר למה שהיה' : 'אי אפשר לבטל: הארוחה הזו שונתה שוב אחר כך');
+      return;
+    }
+    if (action === 'mc-undo-all') {
+      // v52: ask first; this throws away every change from the conversation
+      openModal('confirm', {
+        title: 'לבטל את כל השינויים?',
+        message: 'התפריט יחזור למה שהיה לפני השיחה. ההודעות והזיכרון נשארים.',
+        okLabel: 'כן, לבטל הכל',
+        cancelLabel: 'להשאיר',
+        danger: true,
+        onOk: function () { closeModal(); if (MCx() && MCx().undoAll()) toast('התפריט חזר למה שהיה לפני השיחה'); }
+      });
+      return;
+    }
     if (action === 'mc-mem-undo') { if (MCx() && MCx().undoMemory(btn.dataset.id)) toast('הזיכרון חזר למה שהיה'); return; }
     if (action === 'mem-toggle') { leaveMemoryText(); if (ui.memOpen) saveMemoryDraft(); ui.memOpen = !ui.memOpen; render(); return; }
     if (action === 'mem-cancel') { leaveMemoryText(); ui.memDraft = null; render(); return; }
@@ -5415,6 +5542,13 @@
       ui.memSaveT = setTimeout(saveMemoryInPlace, 250);
       return;
     }
+    if (el.dataset && el.dataset.logGrams != null) {
+      const g = Number(el.value);
+      if (!(g > 0) || !Store.updateFoodLogGrams) { render(); return; }
+      const row = Store.updateFoodLogGrams(el.dataset.logGrams, g);
+      if (row) { toast('עודכן: ' + (row.label || row.name)); render(); }
+      return;
+    }
     if (el.dataset && el.dataset.qlGrams != null && ui.quick) {
       const i = Number(el.dataset.qlGrams);
       const it = ui.quick.items[i];
@@ -5695,6 +5829,15 @@
     // editing the memory text: the chat sheet steps aside for the keyboard
     document.addEventListener('focusin', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.add('mem-editing'); });
     document.addEventListener('focusout', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.remove('mem-editing'); });
+    // v52: while typing to the chat, the memory card and extras fold away
+    document.addEventListener('focusin', function (ev) { if (ev.target && ev.target.id === 'mc-input') document.body.classList.add('mc-typing'); });
+    document.addEventListener('focusout', function (ev) {
+      if (!ev.target || ev.target.id !== 'mc-input') return;
+      setTimeout(function () {
+        const ae = document.activeElement;
+        if (!ae || ae.id !== 'mc-input') document.body.classList.remove('mc-typing');
+      }, 150);
+    });
     if (root.FitMenuChat) {
       root.FitMenuChat.onChange(function () { if (ui.tab === 'nutrition' && !ui.memQuiet) render(); });
       if (root.FitMenuChat.onStream) root.FitMenuChat.onStream(onMenuStream);
