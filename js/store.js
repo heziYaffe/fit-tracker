@@ -119,7 +119,7 @@
 
   function normalizeMeal(m) {
     m = m || {};
-    return {
+    const out = {
       id: m.id || uid(),
       name: m.name || '',
       time: m.time || '',
@@ -128,6 +128,8 @@
       foods: (m.foods || []).map(normalizeMenuFood),
       status: m.status || 'pending'
     };
+    if (Array.isArray(m.replacedBy) && m.replacedBy.length) out.replacedBy = m.replacedBy.slice(0, 20).map(String);
+    return out;
   }
 
   function normalizeMenu(menu) {
@@ -592,8 +594,12 @@
     const logs = logsByDate ? (logsByDate[date] || []) : (state.foodLog || []).filter(function (r) { return r.date === date && !r.deletedAt; });
     logs.forEach(function (r) { MACROS.forEach(function (k) { out[k] += Number(r[k]) || 0; }); out.logs++; });
     const day = getDayMenu(date);
+    // v58: food logged «instead of» a planned meal replaces it: the meal is not
+    // counted, even if another device still has it marked eaten (LWW merge)
+    const repl = {};
+    logs.forEach(function (r) { if (r.forMeal) repl[r.forMeal] = 1; });
     ((day && day.meals) || []).forEach(function (m) {
-      if (m.status !== 'eaten') return;
+      if (m.status !== 'eaten' || repl[m.id]) return;
       const t = mealTotals(m);
       MACROS.forEach(function (k) { out[k] += Number(t[k]) || 0; });
       out.meals++;
@@ -1179,6 +1185,7 @@
         dbId: it.dbId || '', code: it.code || '', per100: it.per100 || null,
         source: it.source || ''
       });
+      if (it.forMeal) { row.forMeal = String(it.forMeal); row.forMealName = String(it.forMealName || ''); }
       state.foodLog.push(row);
       rows.push(row);
       nutritionDelta(day, row, 1);
@@ -1425,6 +1432,8 @@
     };
     // v56: meals already eaten that day stay counted (as an adjustment)
     const old = getDayMenu(date);
+    // v58: food logged for a replaced meal stays in the log, but no longer points at a meal
+    if (old) (old.meals || []).forEach(function (m) { if (m.status === 'replaced') mealReplacement(date, m.id).forEach(function (r) { delete r.forMeal; delete r.forMealName; touch(r); }); });
     const eatenOld = old ? (old.meals || []).filter(function (m) { return m.status === 'eaten'; }) : [];
     if (eatenOld.length) {
       const row = nutRow(date, true);
@@ -1459,34 +1468,59 @@
     return row;
   }
 
+  // v58: live log rows that stand in for a planned meal
+  function mealReplacement(date, mealId) {
+    return (state.foodLog || []).filter(function (r) { return r.date === date && !r.deletedAt && r.forMeal === mealId; });
+  }
+  function dropReplacement(date, mealId) {
+    const rows = mealReplacement(date, mealId);
+    rows.slice().reverse().forEach(function (r) { undoFoodLogAdd([r.id]); });
+    return rows.length;
+  }
+
   function setMealStatus(date, mealId, status) {
     const day = getDayMenu(date);
     if (!day) return null;
     const meal = (day.meals || []).find(function (m) { return m.id === mealId; });
     if (!meal) return null;
     const prev = meal.status || 'pending';
-    function applyMealMacros() { settleDay(date); commit(); }
+    // leaving «replaced» takes the replacement food back out of the log
+    if (prev === 'replaced' || (prev === 'eaten' && mealReplacement(date, mealId).length)) {
+      if (status === 'replaced') return meal;
+      dropReplacement(date, mealId);
+      delete meal.replacedBy;
+    }
     if (status === 'eaten' && prev !== 'eaten') {
       meal.status = 'eaten';
       touch(day);
-      applyMealMacros(1);
+      settleDay(date); commit();
       return meal;
     }
-    if (status === 'skipped') {
-      meal.status = 'skipped';
+    if (status === 'skipped' || status === 'pending') {
+      meal.status = status;
       touch(day);
-      if (prev === 'eaten') applyMealMacros(-1);
-      commit();
-      return meal;
-    }
-    if (status === 'pending') {
-      meal.status = 'pending';
-      touch(day);
-      if (prev === 'eaten') applyMealMacros(-1);
-      commit();
+      settleDay(date); commit();
       return meal;
     }
     return meal;
+  }
+
+  // v58: «החלפה»: the chosen foods are logged for this meal's slot and the planned
+  // meal stops counting. One call = one undo (setMealStatus(…, 'pending')).
+  function replaceMeal(date, mealId, items) {
+    const day = getDayMenu(date);
+    if (!day) return null;
+    const meal = (day.meals || []).find(function (m) { return m.id === mealId; });
+    if (!meal || !(items || []).length) return null;
+    const prev = meal.status || 'pending';
+    if (prev === 'replaced' || mealReplacement(date, mealId).length) { dropReplacement(date, mealId); }
+    const rows = addFoodLog(date, (items || []).map(function (it) { return Object.assign({}, it, { forMeal: mealId, forMealName: meal.name || '' }); }));
+    if (!rows.length) return null;
+    meal.status = 'replaced';
+    meal.replacedBy = rows.map(function (r) { return r.id; });
+    touch(day);
+    settleDay(date); commit();
+    return { meal: meal, rows: rows };
   }
 
   function patchDayMeal(date, mealId, patch) {
@@ -1669,6 +1703,8 @@
     applyMenuToDate: applyMenuToDate,
     updateDayMenu: updateDayMenu,
     setMealStatus: setMealStatus,
+    replaceMeal: replaceMeal,
+    mealReplacement: mealReplacement,
     patchDayMeal: patchDayMeal,
     replaceDayMealFood: replaceDayMealFood,
     pickAutoMenu: pickAutoMenu,

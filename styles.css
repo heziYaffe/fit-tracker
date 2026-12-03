@@ -2740,3 +2740,41 @@ body.kb-open .mc-chips { display: none; }
 
 .mc-empty-ph { padding: 28px 12px; text-align: center; color: var(--text-dim); font-size: 0.85rem; border: 1px dashed var(--line-strong); border-radius: 14px; }
 @media (max-width: 380px) { .mc-stats { gap: 2px 6px; font-size: 0.72rem; } .mc-stats .mc-stat b { font-size: 0.78rem; } .mc-stats-minor { gap: 6px; } .mc-stats-minor .mc-stat b { font-size: 0.74rem; } }
+
+/* ---- v58: meal actions (swipe + buttons) on the nutrition page ---- */
+.meal-swipe { position: relative; margin-bottom: 10px; border-radius: 18px; overflow: hidden; }
+.meal-swipe .meal-card { margin-bottom: 0; }
+.swipe-card { position: relative; z-index: 1; touch-action: pan-y; background: var(--bg-elev); border-radius: 18px; will-change: transform; -webkit-user-select: none; user-select: none; }
+.swipe-bg { position: absolute; top: 0; bottom: 0; z-index: 0; display: none; border-radius: 18px; overflow: hidden; }
+.meal-swipe.sw-right .swipe-eat, .meal-swipe.sw-left .swipe-more { display: flex; }
+.swipe-eat { left: 0; width: 100%; background: color-mix(in srgb, #2fbf71 82%, #000); justify-content: flex-start; }
+.swipe-eat button { width: 92px; border: 0; background: none; color: #fff; font: inherit; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.swipe-more { right: 0; width: 168px; }
+.swipe-more button { flex: 1; min-width: 84px; border: 0; color: #fff; font: inherit; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.swipe-more .sw-skip { background: #7a7690; }
+.swipe-more .sw-swap { background: var(--accent); color: var(--accent-ink); }
+.sw-ico { font-size: 1.25rem; line-height: 1; }
+.meal-actions { display: grid; grid-template-columns: 1.7fr 1fr 1fr; gap: 6px; margin-top: 8px; }
+.meal-actions .btn { min-height: 44px; padding: 6px 4px; font-size: 0.86rem; white-space: nowrap; }
+.meal-actions .ma-eat { padding-inline: 6px; }
+.meal-swipe.done .meal-card { margin-bottom: 0; }
+.meal-swipe.st-skipped .meal-card { opacity: 0.6; background: var(--bg-card-2); }
+.meal-swipe.st-skipped .meal-head strong, .meal-swipe.st-skipped .meal-dish-name { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.meal-swipe.st-skipped .meal-totals { text-decoration: line-through; }
+.meal-swipe.st-replaced .meal-card { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.meal-swipe.st-replaced .meal-head strong, .meal-swipe.st-replaced .meal-dish-name, .meal-swipe.st-replaced .meal-totals { text-decoration: line-through; opacity: .55; }
+.meal-replaced { margin-top: 8px; }
+.meal-replaced .kicker { margin: 0; }
+.ma-sub { margin: 2px 0 0; font-size: 0.8rem; color: var(--text-muted); }
+.meal-swipe.st-eaten .meal-card { border-inline-start: 3px solid #2fbf71; }
+.meal-swipe .live-actions .linkish { min-height: 44px; padding-inline: 10px; }
+.rep-plan { margin: 0 0 10px; color: var(--text-muted); font-size: 0.88rem; }
+.rep-input { width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--bg-card); color: var(--text); padding: 0 14px; font: inherit; }
+.rep-sugg { margin: 10px 0; min-height: 56px; }
+.rep-items { display: flex; flex-direction: column; gap: 8px; }
+.rep-item { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 10px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--line); }
+.rep-name { min-width: 0; font-weight: 600; }
+.rep-ctl { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+.rep-ctl .icon-btn { min-width: 44px; min-height: 44px; }
+.rep-foot { position: sticky; bottom: 0; padding-top: 10px; background: linear-gradient(transparent, var(--bg-elev) 30%); }
+.rep-foot .btn { min-height: 48px; }

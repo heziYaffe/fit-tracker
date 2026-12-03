@@ -1124,7 +1124,7 @@
     }
     const dayMenu = Store.getDayMenu(day) || (Store.autoApplyMenu ? Store.autoApplyMenu(day) : null);
     if (dayMenu && dayMenu.meals && dayMenu.meals.length) {
-      const eaten = dayMenu.meals.filter(function (m) { return m.status === 'eaten'; }).length;
+      const eaten = dayMenu.meals.filter(function (m) { return m.status === 'eaten' || m.status === 'replaced'; }).length;
       if (eaten < dayMenu.meals.length) {
         rows.push('<div class="today-row"><div class="today-ico">🍽️</div><div>' +
           '<div class="label">תפריט · ' + esc(dayMenu.menuName || '') + '</div>' +
@@ -2909,6 +2909,218 @@
       '<button type="button" class="btn primary" data-action="mc-open">✨ בונים בצ׳אט</button></section>';
   }
 
+
+  // v58: one planned meal of today's menu with its three actions. Pending meals
+  // get swipe layers (right = ate as planned, left = skip / replace) AND visible
+  // buttons; the layers are decoration (aria-hidden), the buttons are the a11y path.
+  function mealReplaceNames(date, meal) {
+    return Store.mealReplacement(date, meal.id).map(function (r) { return String(r.label || r.name || '').replace(/\s*·.*$/, ''); }).filter(Boolean);
+  }
+  function todayMealCard(date, meal) {
+    let st = meal.status || 'pending';
+    const rows = Store.mealReplacement ? Store.mealReplacement(date, meal.id) : [];
+    if (rows.length && st !== 'replaced') st = 'replaced';
+    const da = 'data-date="' + date + '" data-mid="' + esc(meal.id) + '"';
+    let footer;
+    if (st === 'pending') {
+      footer = '<div class="meal-actions" role="group" aria-label="פעולות לארוחה ' + esc(meal.name) + '">' +
+        '<button type="button" class="btn primary ma-eat" data-action="eat-meal" ' + da + '>✓ אכלתי כמתוכנן</button>' +
+        '<button type="button" class="btn ma-skip" data-action="skip-meal" ' + da + '>דילוג</button>' +
+        '<button type="button" class="btn ma-swap" data-action="replace-meal" ' + da + '>החלפה</button></div>';
+    } else if (st === 'replaced') {
+      const t = rows.reduce(function (a, r) { a.p += Number(r.protein) || 0; a.k += Number(r.calories) || 0; return a; }, { p: 0, k: 0 });
+      footer = '<div class="meal-replaced"><p class="kicker">הוחלפה ב: <b>' + esc(mealReplaceNames(date, meal).join(' · ') || 'מאכל אחר') + '</b></p>' +
+        '<p class="ma-sub">' + Math.round(t.p) + ' חל׳ · ' + Math.round(t.k) + ' קק״ל נרשמו ביומן</p></div>' +
+        '<div class="live-actions"><button type="button" class="linkish" data-action="undo-meal" ' + da + '>ביטול</button></div>';
+    } else {
+      footer = '<div class="live-actions"><p class="kicker">' + (st === 'eaten' ? 'נאכלה ✓' : 'דולגה') + '</p>' +
+        '<button type="button" class="linkish" data-action="undo-meal" ' + da + '>ביטול</button></div>';
+    }
+    const card = mealDishCard(meal, 'd' + date + '-' + meal.id, {
+      cls: st,
+      footer: footer,
+      itemAction: st === 'pending' ? function (f) {
+        return '<button type="button" class="linkish" data-action="swap-food" ' + da + ' data-fid="' + esc(f.id) + '">החלפת מרכיב</button>';
+      } : null
+    });
+    if (st !== 'pending') return '<div class="meal-swipe done st-' + st + '">' + card + '</div>';
+    return '<div class="meal-swipe" ' + da + '>' +
+      '<div class="swipe-bg swipe-eat" aria-hidden="true"><button type="button" tabindex="-1" data-action="eat-meal" ' + da + '><span class="sw-ico">✓</span>אכלתי</button></div>' +
+      '<div class="swipe-bg swipe-more" aria-hidden="true">' +
+      '<button type="button" tabindex="-1" class="sw-skip" data-action="skip-meal" ' + da + '><span class="sw-ico">⤼</span>דילוג</button>' +
+      '<button type="button" tabindex="-1" class="sw-swap" data-action="replace-meal" ' + da + '><span class="sw-ico">⇄</span>החלפה</button></div>' +
+      '<div class="swipe-card">' + card + '</div></div>';
+  }
+
+  // swipe: pointer events (touch + mouse); the card is touch-action: pan-y, so
+  // vertical scrolling stays with the browser and a horizontal drag is ours
+  const SW_EAT_W = 92, SW_MORE_W = 168;
+  const swipe = { el: null, card: null, x0: 0, y0: 0, base: 0, dx: 0, locked: false, id: null, openCard: null };
+  function swipeSet(card, x, anim) {
+    card.style.transition = anim ? 'transform .22s cubic-bezier(.22,1,.36,1)' : 'none';
+    card.style.transform = x ? 'translateX(' + Math.round(x) + 'px)' : '';
+    const wrap = card.parentNode;
+    wrap.classList.toggle('sw-right', x > 2);
+    wrap.classList.toggle('sw-left', x < -2);
+  }
+  function swipeClose(anim) {
+    if (swipe.openCard) { swipeSet(swipe.openCard, 0, anim !== false); swipe.openCard.parentNode.removeAttribute('data-open'); swipe.openCard = null; }
+  }
+  function swipeDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const card = ev.target.closest && ev.target.closest('.meal-swipe[data-mid] .swipe-card');
+    if (swipe.openCard && (!card || card !== swipe.openCard)) { if (!ev.target.closest('.swipe-bg')) swipeClose(); }
+    if (!card) return;
+    if (ev.target.closest('input, textarea, select')) return;
+    swipe.card = card; swipe.x0 = ev.clientX; swipe.y0 = ev.clientY; swipe.dx = 0; swipe.locked = false; swipe.id = ev.pointerId;
+    swipe.base = card === swipe.openCard ? -SW_MORE_W : 0;
+  }
+  function swipeMove(ev) {
+    const card = swipe.card;
+    if (!card || ev.pointerId !== swipe.id) return;
+    const dx = ev.clientX - swipe.x0, dy = ev.clientY - swipe.y0;
+    if (!swipe.locked) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe.card = null; return; }
+      if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      swipe.locked = true;
+      try { card.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    }
+    const w = card.offsetWidth || 320;
+    let x = swipe.base + dx;
+    if (x > 0) x = Math.min(x, w * 0.85);
+    if (x < -SW_MORE_W) x = -SW_MORE_W - Math.pow(-x - SW_MORE_W, 0.7);
+    swipe.dx = x;
+    swipeSet(card, x, false);
+  }
+  function swipeUp(ev) {
+    const card = swipe.card;
+    if (!card || ev.pointerId !== swipe.id) return;
+    swipe.card = null;
+    if (!swipe.locked) return;
+    ui.swipeAt = Date.now();
+    try { card.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+    const wrap = card.parentNode;
+    const w = card.offsetWidth || 320;
+    const x = swipe.dx;
+    if (x > Math.max(SW_EAT_W + 8, w * 0.3)) {
+      // committed: ate as planned
+      swipeSet(card, w, true);
+      const date = wrap.dataset.date, mid = wrap.dataset.mid;
+      setTimeout(function () { doMealAction('eat', date, mid); }, 120);
+      return;
+    }
+    if (x < -70) {
+      swipeSet(card, -SW_MORE_W, true); wrap.setAttribute('data-open', 'more'); swipe.openCard = card;
+      return;
+    }
+    swipeSet(card, 0, true); wrap.removeAttribute('data-open');
+    if (swipe.openCard === card) swipe.openCard = null;
+  }
+  function swipeCancel(ev) {
+    if (swipe.card && swipe.locked) { swipeSet(swipe.card, swipe.base, true); }
+    swipe.card = null;
+  }
+  function bindMealSwipe() {
+    document.addEventListener('pointerdown', swipeDown);
+    document.addEventListener('pointermove', swipeMove);
+    document.addEventListener('pointerup', swipeUp);
+    document.addEventListener('pointercancel', swipeCancel);
+    // a drag must not end in a click on whatever is under the finger
+    document.addEventListener('click', function (ev) {
+      if (ui.swipeAt && Date.now() - ui.swipeAt < 350) { ui.swipeAt = 0; ev.stopPropagation(); ev.preventDefault(); }
+    }, true);
+  }
+
+  // the three actions, each with one undo toast (v57: toasts after a toast are not swallowed)
+  function doMealAction(kind, date, mid) {
+    const day = Store.getDayMenu(date);
+    const meal = day && (day.meals || []).find(function (m) { return m.id === mid; });
+    if (!meal) return;
+    const prev = meal.status || 'pending';
+    const name = meal.name || 'הארוחה';
+    swipeClose(false);
+    if (kind === 'eat') {
+      Store.setMealStatus(date, mid, 'eaten');
+      haptic(14);
+      toastUndo(name + ' נרשמה כמתוכנן', function () { Store.setMealStatus(date, mid, prev); });
+    } else if (kind === 'skip') {
+      Store.setMealStatus(date, mid, 'skipped');
+      toastUndo(name + ' דולגה', function () { Store.setMealStatus(date, mid, prev); });
+    }
+  }
+
+  // ---------- «החלפה»: the bottom sheet: past picks, built-in table, Open Food Facts ----------
+  function repState() { return ui.modal && ui.modal.type === 'meal-replace' ? ui.modal.props : null; }
+  function repStep(it, dir) {
+    const g = Number(it.grams) || 0;
+    const food = it.dbId && root.FitFood.byId ? root.FitFood.byId[it.dbId] : null;
+    const unit = food && food.u && food.u.g ? food.u.g : (Number(it.servingG) > 0 ? Number(it.servingG) : 0);
+    const step = unit && unit <= 250 ? unit : (g >= 200 ? 25 : 10);
+    return root.FitFood.rescale(it, Math.max(step, g + dir * step));
+  }
+  function repSuggestHtml(r) {
+    const F = root.FitFood;
+    const t = qlSearchText(r.text);
+    r.sugg = [];
+    const push = function (src, item) { r.sugg.push({ src: src, item: item }); return r.sugg.length - 1; };
+    const row = function (k, title, sub, badge) {
+      return '<button type="button" class="list-item ql-sugg-item" data-action="rep-pick" data-k="' + k + '">' +
+        '<div class="title">' + esc(title) + (badge ? ' <span class="badge-mini">' + esc(badge) + '</span>' : '') + '</div><div class="sub">' + esc(sub) + '</div></button>';
+    };
+    if (!String(r.text || '').trim()) {
+      const picks = Store.pastPicks ? Store.pastPicks('', 8) : [];
+      if (!picks.length) return '<p class="hp-legend">כתבו שם מאכל, למשל «שווארמה» או «פיתה».</p>';
+      return '<span class="kicker">נבחרו בעבר</span><div class="food-chips">' + picks.map(function (pk) {
+        return '<button type="button" class="chip food-chip" data-action="rep-pick" data-k="' + push(pk.kind, pk.item) + '">' + esc(pk.name) + ' <span>' + Math.round(pk.item.calories || 0) + '</span></button>';
+      }).join('') + '</div>';
+    }
+    if (!t) return '<p class="hp-legend">כתבו שם של מאכל אחד כדי לחפש.</p>';
+    const mine = Store.pastPicks ? Store.pastPicks(t, 4) : [];
+    const local = F && F.searchLocal ? F.searchLocal(t, 5).filter(function (it) { return !mine.some(function (pk) { return pk.item.dbId && pk.item.dbId === it.dbId; }); }) : [];
+    let html = '';
+    if (mine.length) html += '<p class="ql-sec">נבחרו בעבר</p><div class="list">' + mine.map(function (pk) {
+      return row(push(pk.kind, pk.item), pk.name, (pk.item.grams ? pk.item.grams + ' ג׳ · ' : '') + macroLine(pk.item), pk.uses > 1 ? pk.uses + ' פעמים' : '');
+    }).join('') + '</div>';
+    if (local.length) html += '<p class="ql-sec">מהמאגר המובנה</p><div class="list">' + local.map(function (it) { return row(push('db', it), it.label, macroLine(it), ''); }).join('') + '</div>';
+    const off = r.off && r.off.q === t ? r.off : null;
+    if (off && off.loading) html += '<p class="kicker ql-off-wait"><span class="spin" aria-hidden="true"></span> מחפש ב-Open Food Facts…</p>';
+    else if (off && off.error) html += '<p class="kicker">' + esc(off.error) + '</p><button type="button" class="btn tiny" data-action="rep-off" data-q="' + esc(t) + '">נסה שוב</button>';
+    else if (off && off.results) html += '<p class="ql-sec">Open Food Facts</p>' + (off.results.length ? '<div class="list">' + off.results.map(function (it) {
+      return row(push('off', it), it.name, it.grams + ' ג׳ · ' + macroLine(it), '');
+    }).join('') + '</div>' : '<p class="kicker">לא נמצא ב-Open Food Facts.</p>') + '<p class="hp-legend off-attr">נתונים: Open Food Facts</p>';
+    else html += '<button type="button" class="btn tiny ql-off-btn" data-action="rep-off" data-q="' + esc(t) + '">חיפוש «' + esc(t) + '» ב-Open Food Facts</button>';
+    if (!mine.length && !local.length && !off) html = '<p class="hp-legend">לא נמצא במאגר שלך. אפשר לחפש ב-Open Food Facts.</p>' + html;
+    return html;
+  }
+  function refreshRepSugg() {
+    const r = repState(); const el = document.getElementById('rep-sugg');
+    if (r && el) el.innerHTML = repSuggestHtml(r);
+  }
+  function renderMealReplaceSheet() {
+    const r = repState() || {};
+    const day = Store.getDayMenu(r.date);
+    const meal = day && (day.meals || []).find(function (m) { return m.id === r.mealId; });
+    if (!meal) return '<div class="sheet"><p>הארוחה לא נמצאה</p></div>';
+    const mt = Store.mealTotals(meal);
+    const items = r.items || [];
+    const tot = items.reduce(function (a, it) { a.p += Number(it.protein) || 0; a.k += Number(it.calories) || 0; return a; }, { p: 0, k: 0 });
+    return '<div class="sheet rep-sheet" role="dialog" aria-label="החלפת ארוחה"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>מה אכלת ב' + esc(meal.name) + '?</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<p class="rep-plan">במקום: <b>' + esc(meal.dish || (root.FitFood && root.FitFood.dishName ? root.FitFood.dishName(meal.foods) : 'התפריט')) + '</b> · ' + Math.round(mt.protein) + ' חל׳ · ' + Math.round(mt.calories) + ' קק״ל</p>' +
+      '<input type="text" id="rep-text" class="rep-input" placeholder="חיפוש מאכל…" autocomplete="off" enterkeyhint="search" value="' + esc(r.text || '') + '" />' +
+      '<div id="rep-sugg" class="rep-sugg">' + repSuggestHtml(r) + '</div>' +
+      (items.length ? '<div class="section-title"><h2>נבחר</h2></div><div class="rep-items">' + items.map(function (it, i) {
+        const g = Math.round(Number(it.grams) || 0);
+        return '<div class="rep-item"><div class="rep-name">' + esc(it.label || it.name) + '<div class="ql-macros">' + esc(macroLine(it)) + '</div></div>' +
+          '<div class="rep-ctl"><button type="button" class="icon-btn" data-action="rep-step" data-i="' + i + '" data-d="-1" aria-label="פחות">−</button>' +
+          '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-rep-grams="' + i + '" value="' + g + '" aria-label="גרמים" /> ג׳</label>' +
+          '<button type="button" class="icon-btn" data-action="rep-step" data-i="' + i + '" data-d="1" aria-label="יותר">+</button>' +
+          '<button type="button" class="icon-btn" data-action="rep-del" data-i="' + i + '" aria-label="הסרה">×</button></div></div>';
+      }).join('') + '</div>' : '') +
+      '<div class="rep-foot"><button type="button" class="btn primary wide" data-action="rep-confirm"' + (items.length ? '' : ' disabled') + '>' +
+      (items.length ? 'החלפה · ' + Math.round(tot.p) + ' חל׳ · ' + Math.round(tot.k) + ' קק״ל' : 'בחרו מאכל להחלפה') + '</button></div></div>';
+  }
+
   function renderTodayMeals(date) {
     Store.autoApplyMenu(date);
     const day = Store.getDayMenu(date);
@@ -2921,26 +3133,12 @@
       if (!menus.length && menuFirstRunCta(date)) return '';
       return header + (menus.length ? renderMenuList() : '<div class="empty card"><p>אין תפריט ליום הזה.</p></div>');
     }
-    const eaten = (day.meals || []).filter(function (m) { return m.status === 'eaten'; }).length;
+    const eaten = (day.meals || []).filter(function (m) { return m.status === 'eaten' || m.status === 'replaced'; }).length;
     const total = (day.meals || []).length;
     const s = state();
     const nut = E.nutritionOn(s, date) || { protein: 0 };
     const pTarget = E.proteinTarget(s);
-    const cards = (day.meals || []).map(function (meal) {
-      const st = meal.status || 'pending';
-      const footer = st === 'pending'
-        ? '<div class="live-actions"><button type="button" class="btn primary" data-action="eat-meal" data-date="' + date + '" data-mid="' + esc(meal.id) + '">אכלתי כמתוכנן</button>' +
-          '<button type="button" class="btn" data-action="skip-meal" data-date="' + date + '" data-mid="' + esc(meal.id) + '">דילוג</button></div>'
-        : '<div class="live-actions"><p class="kicker">' + (st === 'eaten' ? 'נאכלה ✓' : 'דולגה') + '</p>' +
-          '<button type="button" class="linkish" data-action="undo-meal" data-date="' + date + '" data-mid="' + esc(meal.id) + '">ביטול</button></div>';
-      return mealDishCard(meal, 'd' + date + '-' + meal.id, {
-        cls: st,
-        footer: footer,
-        itemAction: st === 'pending' ? function (f) {
-          return '<button type="button" class="linkish" data-action="swap-food" data-date="' + date + '" data-mid="' + esc(meal.id) + '" data-fid="' + esc(f.id) + '">החלפה</button>';
-        } : null
-      });
-    }).join('');
+    const cards = (day.meals || []).map(function (meal) { return todayMealCard(date, meal); }).join('');
     return header +
       '<p class="plan-progress">ארוחות ' + ltr(eaten + ' / ' + total) +
       ' · חלבון עד כה ' + ltr(Math.round(Number(nut.protein) || 0) + ' / ' + pTarget) + '</p>' +
@@ -3449,6 +3647,7 @@
     else if (type === 'levelup') overlay.innerHTML = renderLevelUp();
     else if (type === 'unlock') overlay.innerHTML = renderUnlock();
     else if (type === 'swap-food') overlay.innerHTML = renderSwapFoodSheet();
+    else if (type === 'meal-replace') overlay.innerHTML = renderMealReplaceSheet();
     else if (type === 'whoop-detail') overlay.innerHTML = renderWhoopDetailSheet();
     else if (type === 'fit-detail') overlay.innerHTML = renderFitDetailSheet();
     else if (type === 'metric-info') overlay.innerHTML = renderMetricInfoSheet();
@@ -5211,20 +5410,58 @@
       setTab('nutrition');
       return;
     }
-    if (action === 'eat-meal') {
-      Store.setMealStatus(btn.dataset.date, btn.dataset.mid, 'eaten');
-      haptic(14);
-      toast('נרשמה ארוחה');
-      return;
-    }
-    if (action === 'skip-meal') {
-      Store.setMealStatus(btn.dataset.date, btn.dataset.mid, 'skipped');
-      toast('הארוחה דולגה');
-      return;
-    }
+    if (action === 'eat-meal') { doMealAction('eat', btn.dataset.date, btn.dataset.mid); return; }
+    if (action === 'skip-meal') { doMealAction('skip', btn.dataset.date, btn.dataset.mid); return; }
     if (action === 'undo-meal') {
       Store.setMealStatus(btn.dataset.date, btn.dataset.mid, 'pending');
       toast('הסימון בוטל');
+      return;
+    }
+    if (action === 'replace-meal') {
+      swipeClose(false);
+      openModal('meal-replace', { date: btn.dataset.date, mealId: btn.dataset.mid, text: '', items: [], off: null, sugg: [] });
+      return;
+    }
+    if (action === 'rep-pick') {
+      const r = repState(); const s0 = r && (r.sugg || [])[Number(btn.dataset.k)];
+      if (!s0) return;
+      r.items.push(Object.assign({}, s0.item)); r.text = ''; r.off = null;
+      render();
+      return;
+    }
+    if (action === 'rep-step') {
+      const r = repState(); const i = Number(btn.dataset.i); const it = r && r.items[i];
+      if (!it) return;
+      r.items[i] = repStep(it, Number(btn.dataset.d));
+      render();
+      return;
+    }
+    if (action === 'rep-del') { const r = repState(); if (r) { r.items.splice(Number(btn.dataset.i), 1); render(); } return; }
+    if (action === 'rep-off') {
+      const r = repState(); const t = btn.dataset.q;
+      if (!r || !t) return;
+      r.off = { q: t, loading: true };
+      refreshRepSugg();
+      root.FitFood.searchProducts(t).then(function (results) {
+        if (r.off && r.off.q === t) { r.off = { q: t, results: results }; refreshRepSugg(); }
+      }).catch(function () {
+        if (r.off && r.off.q === t) { r.off = { q: t, error: 'Open Food Facts לא זמין כרגע. נסו שוב עוד רגע.' }; refreshRepSugg(); }
+      });
+      return;
+    }
+    if (action === 'rep-confirm') {
+      const r = repState();
+      if (!r || !r.items.length) return;
+      const date = r.date, mid = r.mealId;
+      const day0 = Store.getDayMenu(date);
+      const m0 = day0 && (day0.meals || []).find(function (m) { return m.id === mid; });
+      const prev = m0 ? (m0.status || 'pending') : 'pending';
+      const res = Store.replaceMeal(date, mid, r.items);
+      closeModal();
+      if (!res) return;
+      haptic(14);
+      const what = res.rows.length === 1 ? String(res.rows[0].name || res.rows[0].label).replace(/\s*·.*$/, '') : res.rows.length + ' פריטים';
+      toastUndo((m0 ? m0.name : 'הארוחה') + ' הוחלפה ב' + what, function () { Store.setMealStatus(date, mid, 'pending'); });
       return;
     }
     if (action === 'swap-food') {
@@ -6014,6 +6251,11 @@
       ui.memSaveT = setTimeout(saveMemoryInPlace, 250);
       return;
     }
+    if (el.dataset && el.dataset.repGrams != null && repState()) {
+      const r = repState(); const i = Number(el.dataset.repGrams); const g = Number(el.value);
+      if (r.items[i] && g > 0) { r.items[i] = root.FitFood.rescale(r.items[i], g); render(); }
+      return;
+    }
     if (el.dataset && el.dataset.logGrams != null) {
       const g = Number(el.value);
       if (!(g > 0) || !Store.updateFoodLogGrams) { render(); return; }
@@ -6278,6 +6520,7 @@
       }
     });
     document.addEventListener('click', onClick);
+    bindMealSwipe();
     document.addEventListener('submit', function (ev) {
       const form = ev.target && ev.target.id === 'sync-auth-form' ? ev.target : (ev.target && ev.target.closest ? ev.target.closest('#sync-auth-form') : null);
       if (!form) return;
@@ -6356,6 +6599,12 @@
         return;
       }
       if (el && el.id === 'ql-code') { qlState().code = el.value; return; }
+      if (el && el.id === 'rep-text' && repState()) {
+        repState().text = el.value;
+        clearTimeout(ui.repSuggTimer);
+        ui.repSuggTimer = setTimeout(refreshRepSugg, 120);
+        return;
+      }
       if (el && el.id === 'swap-query') {
         ui.swapQuery = el.value;
         const pos = el.selectionStart;

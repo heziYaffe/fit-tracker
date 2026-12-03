@@ -321,7 +321,7 @@
       .sort(function (a, b) { return a.t == null || b.t == null ? a.i - b.i : (a.t - b.t) || (a.i - b.i); })
       .map(function (x) { return x.m; });
   }
-  function eatenAny(day) { return !!(day && (day.meals || []).some(function (m) { return m.status === 'eaten'; })); }
+  function eatenAny(day) { return !!(day && (day.meals || []).some(function (m) { return m.status === 'eaten' || m.status === 'replaced'; })); }
 
   // One menu for the whole week; today follows unless a meal is already eaten.
   function writeMeals(meals) {

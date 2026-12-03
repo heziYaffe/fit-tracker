@@ -99,7 +99,7 @@
     var out = [];
     dm.meals.forEach(function (meal) {
       if (!meal || !meal.time) return;
-      if (meal.status === 'eaten' || meal.status === 'skipped') return;
+      if (meal.status === 'eaten' || meal.status === 'skipped' || meal.status === 'replaced') return;
       if (!timeReached(now, meal.time)) return;
       var key = date + ':' + (meal.id || meal.name || meal.time);
       if (fired[key]) return;
