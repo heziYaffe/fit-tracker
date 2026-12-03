@@ -111,7 +111,7 @@ const day1 = [
   assert(/title: 'לבטל את כל השינויים\?'/.test(ui), 'undo-all asks first');
   assert(/לא הצלחתי לענות כרגע\./.test(ui) && !/ה-AI לא הצליח לענות\. ' \+ esc/.test(ui), 'one clear error line (no "AI failed. AI unavailable.")');
   assert(/השינויים יחולו ממחר/.test(ui) && /class="mc-banner"/.test(ui), '«יחולו ממחר» banner');
-  assert(/function menuFirstRunCta/.test(ui) && /menuFirstRunCta\(date\) \+\s*\n\s*renderQuickLog/.test(ui), 'first-run CTA above the logger');
+  assert(/function menuFirstRunCta/.test(ui) && /menuFirstRunCta\(date\) \+\s*\n\s*\(menuFirst \? mealsHtml : ''\) \+\s*\n\s*renderQuickLog/.test(ui), 'first-run CTA above the logger');
   assert(!/data-action="new-menu"/.test(ui) && !/בנייה ידנית/.test(ui), 'no manual menu builder entry');
   const today2 = /function renderTodayMeals\(date\) \{([\s\S]*?)\n  \}/.exec(ui)[1];
   assert(!/renderMemoryCard\(\)/.test(today2), 'memory card only in the chat');

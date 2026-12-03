@@ -1816,6 +1816,9 @@
     }
 
     const metrics = E.bestMetricsByDate(s)[date];
+    // v58: with a menu for the day, its meals (and their actions) lead the page
+    const mealsHtml = renderTodayMeals(date);
+    const menuFirst = !!Store.getDayMenu(date);
 
     return pageHead('<h1>תזונה</h1>') +
       '<div class="day-nav">' +
@@ -1824,9 +1827,10 @@
       '<button type="button" class="btn" data-action="shift-day" data-delta="1" aria-label="היום הבא" ' + (isToday ? 'disabled' : '') + '>←</button>' +
       '</div>' +
       menuFirstRunCta(date) +
+      (menuFirst ? mealsHtml : '') +
       renderQuickLog(date) +
       renderFoodLogList(date) +
-      renderTodayMeals(date) +
+      (menuFirst ? '' : mealsHtml) +
       renderFoodsLibrary(date) +
       '<section class="card">' +
       '<div class="metric"><div><span class="label kicker">חלבון</span><div><span class="big">' + ltr(String(Number(nut.protein) || 0)) + '</span><span class="unit"> / ' + ltr(String(pTarget)) + ' גרם</span></div></div></div>' +
