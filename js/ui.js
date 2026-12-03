@@ -1128,7 +1128,7 @@
       if (eaten < dayMenu.meals.length) {
         rows.push('<div class="today-row"><div class="today-ico">🍽️</div><div>' +
           '<div class="label">תפריט · ' + esc(dayMenu.menuName || '') + '</div>' +
-          '<div class="value">' + ltr(eaten + ' / ' + dayMenu.meals.length) + ' ארוחות</div></div>' +
+          '<div class="value">' + eaten + ' מתוך ' + dayMenu.meals.length + ' ארוחות</div></div>' +
           '<button type="button" class="btn tiny" data-action="tab" data-tab="nutrition">פתיחה</button></div>');
       }
     }
@@ -1214,6 +1214,19 @@
       '<span class="badge-name">' + esc(b.title) + '</span></button>';
   }
 
+  function workoutMoreMenu(id, label) {
+    const open = ui.woMore === id;
+    return '<div class="wo-more-wrap">' +
+      '<button type="button" class="wo-more-btn" data-action="wo-more" data-id="' + esc(id) +
+      '" aria-haspopup="true" aria-expanded="' + (open ? 'true' : 'false') +
+      '" aria-label="עוד פעולות לאימון ' + esc(label || '') + '">⋯</button>' +
+      (open ? '<button type="button" class="mc-more-backdrop" data-action="wo-more-close" aria-label="סגירה"></button>' +
+        '<div class="wo-more-menu" role="menu">' +
+        '<button type="button" class="mc-more-item danger" role="menuitem" data-action="wo-delete" data-id="' + esc(id) + '">מחיקה</button>' +
+        '</div>' : '') +
+      '</div>';
+  }
+
   function renderWorkouts() {
     const s = state();
     const list = (E.activeWorkouts ? E.activeWorkouts(s) : (s.workouts || [])).slice().sort(function (a, b) {
@@ -1233,15 +1246,11 @@
           lastDate = w.date;
         }
         const named = (w.exercises || []).filter(function (e) { return e.name; });
-        const links = named.map(function (e) {
-          const bits = [];
-          const st = isStaticEx(e, e.name);
-          if (st && (e.sets || e.secs || e.secsMax)) bits.push((e.sets || '?') + '×' + formatSecs(e.secs || e.secsMax || 0));
-          else if (e.sets || e.reps) bits.push((e.sets || '?') + '×' + (e.reps || '?'));
-          if (e.weight) bits.push((isBwEx(e, e.name) ? '+' : '') + e.weight + ' ק״ג');
-          return '<button type="button" class="ex-link" data-action="open-exercise" data-name="' + esc(e.name) + '">' +
-            esc(e.name) + (bits.length ? ' <span>' + esc(bits.join(' · ')) + '</span>' : '') + '</button>';
-        }).join('');
+        const names = named.map(function (e) { return e.name; });
+        const sum = named.length
+          ? (named.length === 1 ? 'תרגיל אחד' : named.length + ' תרגילים') +
+            (names.length ? ' · ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? ' …' : '') : '')
+          : '';
         const meta = [];
         if (w.duration) meta.push(w.duration + ' דק׳');
         if (w.distanceKm) meta.push(w.distanceKm + ' ק״מ');
@@ -1259,9 +1268,9 @@
           '<div class="title">' + esc(typeLabel(w)) + '</div>' +
           (w.notes ? '<div class="sub">' + esc(w.notes) + '</div>' : '') +
           '</button>' +
-          '<button type="button" class="btn tiny danger" data-action="delete-workout" data-id="' + esc(w.id) + '">מחיקה</button>' +
+          workoutMoreMenu(w.id, typeLabel(w)) +
           '</div>' +
-          (links ? '<div class="ex-links">' + links + '</div>' : '') +
+          (sum ? '<div class="wo-sum">' + esc(sum) + '</div>' : '') +
           '</div>'
         );
       });
@@ -2947,7 +2956,30 @@
         return '<button type="button" class="linkish" data-action="swap-food" ' + da + ' data-fid="' + esc(f.id) + '">החלפת מרכיב</button>';
       } : null
     });
-    if (st !== 'pending') return '<div class="meal-swipe done st-' + st + '">' + card + '</div>';
+    if (st !== 'pending') {
+      const key = date + ':' + meal.id;
+      const expanded = !!(ui.mealExpanded && ui.mealExpanded[key]);
+      let macros, statusTxt;
+      if (st === 'replaced') {
+        const t = rows.reduce(function (a, r) { a.p += Number(r.protein) || 0; a.k += Number(r.calories) || 0; return a; }, { p: 0, k: 0 });
+        macros = Math.round(t.p) + ' חל׳ · ' + Math.round(t.k) + ' קק״ל';
+        statusTxt = 'הוחלפה ב: ' + (mealReplaceNames(date, meal).join(' · ') || 'מאכל אחר');
+      } else {
+        const mt = Store.mealTotals(meal);
+        macros = Math.round(mt.protein) + ' חל׳ · ' + Math.round(mt.calories) + ' קק״ל';
+        statusTxt = st === 'eaten' ? 'נאכלה ✓' : 'דולגה';
+      }
+      const row = '<div class="meal-done-row">' +
+        '<button type="button" class="meal-done-main" data-action="toggle-done-meal" ' + da +
+        ' aria-expanded="' + (expanded ? 'true' : 'false') + '">' +
+        '<span class="meal-done-title">' + (meal.time ? '<span class="meal-time">' + ltr(meal.time) + '</span> ' : '') +
+        '<strong>' + esc(meal.name) + '</strong></span>' +
+        '<span class="meal-done-macros">' + esc(macros) + '</span>' +
+        '<span class="meal-done-status">' + esc(statusTxt) + '</span>' +
+        '<span class="chev" aria-hidden="true">‹</span></button>' +
+        '<button type="button" class="linkish meal-done-undo" data-action="undo-meal" ' + da + '>ביטול</button></div>';
+      return '<div class="meal-swipe done st-' + st + (expanded ? ' is-open' : '') + '">' + row + (expanded ? card : '') + '</div>';
+    }
     return '<div class="meal-swipe" ' + da + '>' +
       '<div class="swipe-bg swipe-eat" aria-hidden="true"><button type="button" tabindex="-1" data-action="eat-meal" ' + da + '><span class="sw-ico">✓</span>אכלתי</button></div>' +
       '<div class="swipe-bg swipe-more" aria-hidden="true">' +
@@ -3144,8 +3176,8 @@
     const pTarget = E.proteinTarget(s);
     const cards = (day.meals || []).map(function (meal) { return todayMealCard(date, meal); }).join('');
     return header +
-      '<p class="plan-progress">ארוחות ' + ltr(eaten + ' / ' + total) +
-      ' · חלבון עד כה ' + ltr(Math.round(Number(nut.protein) || 0) + ' / ' + pTarget) + '</p>' +
+      '<p class="plan-progress">' + eaten + ' מתוך ' + total + ' ארוחות · חלבון עד כה ' +
+      Math.round(Number(nut.protein) || 0) + ' מתוך ' + pTarget + '</p>' +
       '<p class="kicker" style="margin-bottom:8px">' + esc(day.menuName || '') + '</p>' +
       cards +
       (menus.length > 1 || (menus[0] && MCx() && menus[0].name !== MCx().MENU_NAME) ? '<details class="card" style="margin-top:8px"><summary>תפריטים שמורים</summary>' + renderMenuList() + '</details>' : '');
@@ -4014,7 +4046,7 @@
       if (f.carbs !== '' && f.carbs != null) bits.push(f.carbs + ' פחמ׳');
       if (f.fat !== '' && f.fat != null) bits.push(f.fat + ' שומן');
       return '<div class="food-row">' +
-        '<button type="button" class="btn primary food-add" data-action="use-food" data-id="' + esc(f.id) + '" data-date="' + date + '">+ ' + esc(f.name) + '</button>' +
+        '<button type="button" class="food-add" data-action="use-food" data-id="' + esc(f.id) + '" data-date="' + date + '">+ ' + esc(f.name) + '</button>' +
         '<div class="food-meta"><span>' + esc(bits.join(' · ')) + '</span>' +
         (f.uses ? '<span class="kicker">' + (f.uses === 1 ? 'פעם אחת' : f.uses + ' פעמים') + (f.lastUsedAt ? ' · ' + esc(lastUsedText(f.lastUsedAt)) : '') + '</span>' : '') +
         (f.code ? '<span class="kicker">ברקוד</span>' : (f.auto ? '<span class="kicker">נשמר אוטומטית</span>' : '')) + '</div>' +
@@ -5004,6 +5036,25 @@
       closeModal();
       return;
     }
+    if (action === 'wo-more') {
+      ui.woMore = ui.woMore === btn.dataset.id ? null : btn.dataset.id;
+      render();
+      return;
+    }
+    if (action === 'wo-more-close') { ui.woMore = null; render(); return; }
+    if (action === 'wo-delete') {
+      const id = btn.dataset.id;
+      const w = Store.getWorkout ? Store.getWorkout(id) : (state().workouts || []).find(function (x) { return x.id === id; });
+      ui.woMore = null;
+      openModal('confirm', {
+        title: 'למחוק את האימון?',
+        message: (w ? (typeLabel(w) + (w.date ? ' · ' + E.formatDay(w.date) : '')) : 'האימון') + ' יימחק. אפשר לבטל מיד אחר כך.',
+        danger: true,
+        okLabel: 'מחיקה',
+        onOk: function () { pushWorkoutDelete(id); closeModal(); }
+      });
+      return;
+    }
     if (action === 'start-live' || action === 'resume-live') { closeModal(); openLive(); return; }
     if (action === 'start-template') {
       const tpl = Store.getTemplate(btn.dataset.id);
@@ -5412,6 +5463,13 @@
       toast('התפריט הוחל על היום');
       ui.editingMenu = null;
       setTab('nutrition');
+      return;
+    }
+    if (action === 'toggle-done-meal') {
+      const k = (btn.dataset.date || '') + ':' + (btn.dataset.mid || '');
+      ui.mealExpanded = ui.mealExpanded || {};
+      ui.mealExpanded[k] = !ui.mealExpanded[k];
+      render();
       return;
     }
     if (action === 'eat-meal') { doMealAction('eat', btn.dataset.date, btn.dataset.mid); return; }

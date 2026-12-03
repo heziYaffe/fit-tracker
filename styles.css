@@ -1401,11 +1401,14 @@ details.live-type .chips { margin-top: 8px; }
 /* Foods */
 .food-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .food-chip span { color: var(--text-muted); font-weight: 600; }
-.food-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.food-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .food-row:first-of-type { border-top: 0; }
-.food-add { width: 100%; text-align: start; min-height: 44px; }
-.food-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
-.food-actions { display: flex; gap: 12px; margin-top: 4px; }
+.food-add { grid-column: 1; grid-row: 1; width: auto; justify-self: stretch; text-align: start; min-height: 44px; padding: 8px 0; background: none; border: 0; box-shadow: none; color: var(--text); font: inherit; font-weight: 700; }
+.food-add:active { background: var(--bg-card-2); }
+.food-meta { grid-column: 1; grid-row: 2; display: block; margin: -4px 0 6px; font-size: 0.76rem; color: var(--text-muted); }
+.food-meta .kicker { display: inline; margin-inline-start: 6px; }
+.food-actions { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 2px; margin: 0; }
+.food-actions .linkish { min-height: 44px; min-width: 44px; padding: 6px 8px; font-size: 0.78rem; }
 
 /* Builders */
 .tpl-card {
@@ -2778,3 +2781,28 @@ body.kb-open .mc-chips { display: none; }
 .rep-ctl .icon-btn { min-width: 44px; min-height: 44px; }
 .rep-foot { position: sticky; bottom: 0; padding-top: 10px; background: linear-gradient(transparent, var(--bg-elev) 30%); }
 .rep-foot .btn { min-height: 48px; }
+
+/* ---- v58: collapse finished meals, compact library (above), compact workout history ---- */
+.meal-swipe.done { margin-bottom: 6px; }
+.meal-done-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 4px; padding: 4px 6px 4px 4px; background: var(--bg-elev); border: 1px solid var(--line); border-radius: 14px; }
+.meal-swipe.done.is-open .meal-done-row { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-color: transparent; }
+.meal-done-main { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 0 8px; align-items: center; text-align: start; background: none; border: 0; color: inherit; font: inherit; min-height: 44px; min-width: 0; padding: 4px 6px; }
+.meal-done-title { grid-column: 1; grid-row: 1; display: flex; gap: 8px; align-items: baseline; min-width: 0; font-weight: 700; }
+.meal-done-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meal-done-macros { grid-column: 1; grid-row: 2; font-size: 0.78rem; color: var(--text-muted); }
+.meal-done-status { grid-column: 2; grid-row: 1; font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+.meal-done-main .chev { grid-column: 2; grid-row: 2; justify-self: end; color: var(--text-dim); transition: transform .18s; }
+.meal-swipe.done.is-open .meal-done-main .chev { transform: rotate(-90deg); }
+.meal-done-undo { min-height: 44px; padding-inline: 10px; }
+.meal-swipe.st-eaten .meal-done-row { border-inline-start: 4px solid #2fbf71; }
+.meal-swipe.st-skipped .meal-done-row { opacity: 0.65; background: var(--bg-card-2); }
+.meal-swipe.st-skipped .meal-done-title strong, .meal-swipe.st-skipped .meal-done-macros { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.meal-swipe.st-replaced .meal-done-row { border-inline-start: 4px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.meal-swipe.done.is-open .meal-card { border-top-left-radius: 0; border-top-right-radius: 0; }
+.wo-sum { font-size: 0.84rem; color: var(--text-muted); line-height: 1.45; padding: 0 10px 6px; }
+.wo-more-wrap { position: relative; flex-shrink: 0; margin-top: 4px; }
+.wo-more-btn { width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-soft); color: var(--text-muted); font-size: 1.25rem; line-height: 1; }
+.wo-more-btn:active, .wo-more-btn[aria-expanded="true"] { background: var(--bg-card-2); color: var(--text); }
+.wo-more-menu { position: absolute; top: 48px; inset-inline-end: 0; z-index: 61; min-width: 160px; padding: 6px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--line-strong); box-shadow: 0 12px 30px rgba(10, 0, 25, 0.25); display: flex; flex-direction: column; }
+.mc-more-item.danger, .wo-more-menu .danger { color: var(--danger, #c0392b); }
+.workout-card { padding-block: 6px; }

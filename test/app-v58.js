@@ -68,4 +68,12 @@ assert(/aria-hidden="true"><button type="button" tabindex="-1" data-action="eat-
 assert(/toastUndo\(name \+ ' נרשמה כמתוכנן'/.test(ui) && /toastUndo\(name \+ ' דולגה'/.test(ui) && /הוחלפה ב' \+ what/.test(ui), 'undo toast per action');
 assert(/type === 'meal-replace'\) overlay\.innerHTML = renderMealReplaceSheet/.test(ui), 'bottom sheet registered');
 assert(/menuFirst \? mealsHtml : ''/.test(ui), 'with a menu, the meals lead the nutrition page');
+assert(/eaten \+ ' מתוך ' \+ total/.test(ui) && /eaten \+ ' מתוך ' \+ dayMenu\.meals\.length/.test(ui), 'meals use «N מתוך M», not 3 / 5');
+assert(!/ltr\(eaten \+ ' מתוך '/.test(ui) && !/ltr\(eaten \+ ' \/ '/.test(ui), '«מתוך» stays in the RTL flow; old «N / M» is gone');
+assert(/data-action="toggle-done-meal"/.test(ui) && /meal-done-row/.test(ui) && /mealExpanded/.test(ui), 'finished meals collapse and expand');
+assert(/class="food-add" data-action="use-food"/.test(ui) && !/btn primary food-add/.test(ui), 'library add is a quiet text button');
+assert(/display: grid/.test(css) && /\.food-actions \.linkish \{ min-height: 44px/.test(css), 'library rows are a compact grid with 44px actions');
+assert(/function workoutMoreMenu/.test(ui) && /data-action="wo-delete"/.test(ui) && /wo-sum/.test(ui), 'workout history: summary + ⋯ delete');
+assert(/למחוק את האימון\?/.test(ui), 'workout delete asks for confirmation');
+assert(/\.meal-done-main \{/.test(css) && /min-height: 44px/.test(css), 'collapsed meal row is a 44px target');
 console.log('app-v58: ' + n + ' checks passed');
