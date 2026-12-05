@@ -19,16 +19,31 @@
 
   function getSession() { return session; }
 
+  // v59: localStorage, not sessionStorage — closing the app (iOS kills the PWA
+  // in the background) must not lose a workout in progress
+  function store() {
+    try { if (typeof localStorage !== 'undefined') return localStorage; } catch (err) { /* ignore */ }
+    return null;
+  }
   function persist() {
     try {
-      if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-      else sessionStorage.removeItem(SESSION_KEY);
+      const ls = store();
+      if (ls) {
+        if (session) ls.setItem(SESSION_KEY, JSON.stringify(session));
+        else ls.removeItem(SESSION_KEY);
+      }
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_KEY);
     } catch (err) { /* ignore */ }
   }
 
   function restore() {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const ls = store();
+      let raw = ls ? ls.getItem(SESSION_KEY) : null;
+      if (!raw && typeof sessionStorage !== 'undefined') {
+        raw = sessionStorage.getItem(SESSION_KEY);
+        if (raw && ls) { ls.setItem(SESSION_KEY, raw); sessionStorage.removeItem(SESSION_KEY); }
+      }
       if (!raw) return null;
       session = JSON.parse(raw);
       if (session && session.restUntil && !session.restStartedAt) {
@@ -390,6 +405,11 @@
     if (!session || !session.hold) return null;
     const h = session.hold;
     const now = nowMs();
+    if (h.phase === 'ready' && now >= h.readyUntil) {
+      // the tick may not have run (screen locked / app in background)
+      h.phase = 'running';
+      h.startedAt = h.readyUntil;
+    }
     if (h.phase === 'ready') {
       const leftMs = h.readyUntil - now;
       const left = Math.max(0, Math.ceil(leftMs / 1000));
@@ -722,7 +742,13 @@
       });
     });
     if (!exercises.length) return null;
-    const minutes = Math.max(1, Math.round(elapsedMs() / 60000));
+    let minutes = Math.max(1, Math.round(elapsedMs() / 60000));
+    // v59: a session left open for hours (app closed, finished later) → time up to the last set
+    if (minutes > 240) {
+      let lastAt = 0;
+      session.exercises.forEach(function (ex) { ex.sets.forEach(function (st) { if (Number(st.at) > lastAt) lastAt = Number(st.at); }); });
+      if (lastAt > session.startedAt) minutes = Math.max(1, Math.round((lastAt - session.startedAt) / 60000) + 2);
+    }
     return {
       date: session.date,
       type: session.type,
@@ -1072,6 +1098,8 @@
     stopRest();
     const payload = toWorkout();
     if (!payload) return null;
+    // v59: everything skipped, nothing logged → not a workout (it would count toward the week)
+    if (!payload.exercises.some(function (e) { return e.setLogs.length; })) return null;
     // v51: one line per exercise — a later record set in the same workout
     // supersedes an earlier one (60×8 then 65×8 → just 65×8, both record types)
     const prs = [];
