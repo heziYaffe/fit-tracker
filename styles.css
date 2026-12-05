@@ -1444,6 +1444,9 @@ details.live-type .chips { margin-top: 8px; }
 .tpl-card .title { font-weight: 800; font-size: 1.05rem; }
 .tpl-card .meta { color: var(--text-muted); font-size: var(--fs-sm); }
 .tpl-card .actions { display: flex; gap: 6px; grid-column: 1 / -1; }
+.tpl-tools { display: flex; align-items: center; gap: 6px; }
+.tpl-tools .wo-more-wrap { margin-top: 0; }
+.tpl-more-menu { min-width: 190px; }
 .builder-ex, .builder-meal {
   background: var(--bg-card);
   border: 1px solid var(--line);

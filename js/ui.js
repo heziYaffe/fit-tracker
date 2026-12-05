@@ -1934,6 +1934,7 @@
     const W = WCx();
     if (!W || W.isBusy()) { if (W) { ui.planChat = true; ui.tab = 'workouts'; render(); } return; }
     if (ui.modal) closeModal();
+    ui.tplMore = null;
     W.setScope(scopeId || null);
     ui.planChat = true;
     ui.tab = 'workouts';
@@ -3080,16 +3081,26 @@
       return found ? found.short : d;
     }).join(' · ');
     const n = (tpl.exercises || []).length;
+    const open = ui.tplMore === tpl.id;
+    const items = [
+      '<button type="button" class="mc-more-item" role="menuitem" data-action="edit-template" data-id="' + esc(tpl.id) + '">עריכה</button>',
+      root.FitWorkoutChat ? '<button type="button" class="mc-more-item" role="menuitem" data-action="wc-open-tpl" data-id="' + esc(tpl.id) + '">✨ עריכה עם AI</button>' : '',
+      '<button type="button" class="mc-more-item" role="menuitem" data-action="move-tpl" data-id="' + esc(tpl.id) + '">' + (grouped ? 'העברה לתוכנית אחרת' : 'העברה לתוכנית') + '</button>',
+      '<button type="button" class="mc-more-item" role="menuitem" data-action="dup-template" data-id="' + esc(tpl.id) + '">שכפול</button>',
+      '<button type="button" class="mc-more-item danger" role="menuitem" data-action="del-template" data-id="' + esc(tpl.id) + '">מחיקה</button>'
+    ].filter(Boolean).join('');
     return '<div class="card tpl-card" data-tid="' + esc(tpl.id) + '">' +
       '<div><div class="title">' + esc(tpl.name || 'תבנית') + (tpl.plan === 'mine' && !grouped ? ' <span class="kicker">· התוכנית שלי</span>' : '') + '</div>' +
-      '<div class="meta">' + n + ' תרגילים' + (days ? ' · ' + days : '') + '</div>' +
-      '<button type="button" class="linkish tpl-move" data-action="move-tpl" data-id="' + esc(tpl.id) + '">' + (grouped ? 'העברה לתוכנית אחרת' : 'העברה לתוכנית') + '</button></div>' +
+      '<div class="meta">' + n + ' תרגילים' + (days ? ' · ' + days : '') + '</div></div>' +
+      '<div class="tpl-tools">' +
+      '<div class="wo-more-wrap">' +
+      '<button type="button" class="wo-more-btn" data-action="tpl-more" data-id="' + esc(tpl.id) +
+      '" aria-haspopup="true" aria-expanded="' + (open ? 'true' : 'false') +
+      '" aria-label="עוד פעולות ל' + esc(tpl.name || 'תבנית') + '">⋯</button>' +
+      (open ? '<button type="button" class="mc-more-backdrop" data-action="tpl-more-close" aria-label="סגירה"></button>' +
+        '<div class="wo-more-menu tpl-more-menu" role="menu">' + items + '</div>' : '') +
+      '</div>' +
       '<button type="button" class="btn primary tiny" data-action="start-template" data-id="' + esc(tpl.id) + '">התחל</button>' +
-      '<div class="actions">' +
-      '<button type="button" class="btn tiny" data-action="edit-template" data-id="' + esc(tpl.id) + '">עריכה</button>' +
-      (root.FitWorkoutChat ? '<button type="button" class="btn tiny wc-ai-btn" data-action="wc-open-tpl" data-id="' + esc(tpl.id) + '">✨ עריכה עם AI</button>' : '') +
-      '<button type="button" class="btn tiny" data-action="dup-template" data-id="' + esc(tpl.id) + '">שכפול</button>' +
-      '<button type="button" class="btn tiny danger" data-action="del-template" data-id="' + esc(tpl.id) + '">מחיקה</button>' +
       '</div></div>';
   }
   function progGroupHtml(key, name, tpls, programId) {
@@ -4870,6 +4881,7 @@
     if (C && ['home', 'workouts', 'nutrition', 'progress', 'settings'].indexOf(tab) === -1) tab = 'home';
     ui.tab = tab;
     if (tab !== 'workouts') ui.planChat = false;
+    ui.tplMore = null;
     ui.modal = null;
     ui.exerciseName = null;
     ui.editingTemplate = null;
@@ -5333,6 +5345,7 @@
     if (btn.disabled) return;
     const action = btn.dataset.action;
     const s = state();
+    if (ui.tplMore && action !== 'tpl-more' && action !== 'tpl-more-close') ui.tplMore = null;
 
     // v61: the old plan wizard is replaced by the workout-plan chat
     if (action === 'ai-plan-open') { openPlanChat(null); return; }
@@ -5576,6 +5589,12 @@
       return;
     }
     if (action === 'wo-more-close') { ui.woMore = null; render(); return; }
+    if (action === 'tpl-more') {
+      ui.tplMore = ui.tplMore === btn.dataset.id ? null : btn.dataset.id;
+      render();
+      return;
+    }
+    if (action === 'tpl-more-close') { ui.tplMore = null; render(); return; }
     if (action === 'wo-delete') {
       const id = btn.dataset.id;
       const w = Store.getWorkout ? Store.getWorkout(id) : (state().workouts || []).find(function (x) { return x.id === id; });

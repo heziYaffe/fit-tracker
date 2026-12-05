@@ -189,5 +189,17 @@ const OLD = '2026-01-01T00:00:00.000Z', FUT = '2099-01-01T00:00:00.000Z';
   reply = () => ({ reply: 'ok', action: 'edit', days: [{ name: 'FBW A', weekday: 1, type: 'full', exercises: [ex('squat', 4, 8, 10)] }, { name: 'EXTRA', weekday: 2, type: 'full', exercises: [ex('row', 3, 8, 10)] }] });
   await W.send('עוד סט');
   assert(S.getTemplate(fa.id).programId === P1.id && S.listTemplates().length === 5, 'template scope keeps programId, ignores extra days');
+
+  // ⋯ menu on template cards: «התחל» stays visible, other actions live in the menu
+  const fs = require('fs'); const path = require('path');
+  const uiSrc = fs.readFileSync(path.join(__dirname, '../js/ui.js'), 'utf8');
+  const fn = uiSrc.slice(uiSrc.indexOf('function tplCardHtml'), uiSrc.indexOf('function progGroupHtml'));
+  assert(/data-action="tpl-more"/.test(fn) && /data-action="start-template"/.test(fn), 'card has ⋯ and התחל');
+  assert(/data-action="edit-template"/.test(fn) && /data-action="wc-open-tpl"/.test(fn) && /data-action="move-tpl"/.test(fn) && /data-action="dup-template"/.test(fn) && /data-action="del-template"/.test(fn), 'menu holds edit, AI, move, duplicate, delete');
+  assert(!/class="actions"/.test(fn) && /tpl-tools/.test(fn), 'the 4-button row is gone, tools wrap used');
+  assert(/aria-haspopup="true"/.test(fn) && /role="menu"/.test(fn), 'menu is labelled');
+  const css = fs.readFileSync(path.join(__dirname, '../styles.css'), 'utf8');
+  assert(/\.tpl-tools/.test(css) && /\.tpl-more-menu/.test(css), 'card-menu styles present');
+
   console.log('programs ok (' + n + ')');
 })().catch(e => { console.error(e); process.exit(1); });
