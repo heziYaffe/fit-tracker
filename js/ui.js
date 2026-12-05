@@ -3188,8 +3188,8 @@
   function loadCardioSession() {
     if (ui.cardio) return ui.cardio;
     try {
-      if (typeof sessionStorage === 'undefined') return null;
-      const raw = sessionStorage.getItem(CARDIO_SESSION_KEY);
+      let raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CARDIO_SESSION_KEY) : null;
+      if (!raw && typeof sessionStorage !== 'undefined') raw = sessionStorage.getItem(CARDIO_SESSION_KEY);
       if (raw) ui.cardio = JSON.parse(raw);
     } catch (err) { /* ignore */ }
     return ui.cardio || null;
@@ -3197,9 +3197,12 @@
 
   function persistCardio() {
     try {
-      if (typeof sessionStorage === 'undefined') return;
-      if (ui.cardio) sessionStorage.setItem(CARDIO_SESSION_KEY, JSON.stringify(ui.cardio));
-      else sessionStorage.removeItem(CARDIO_SESSION_KEY);
+      // v59: survives closing the app (was sessionStorage)
+      if (typeof localStorage !== 'undefined') {
+        if (ui.cardio) localStorage.setItem(CARDIO_SESSION_KEY, JSON.stringify(ui.cardio));
+        else localStorage.removeItem(CARDIO_SESSION_KEY);
+      }
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(CARDIO_SESSION_KEY);
     } catch (err) { /* ignore */ }
   }
 
@@ -4501,9 +4504,27 @@
     collectWorkoutDraftFromDom();
     const d = workoutDraft();
     if (!d || !d.date) { toast('יש לבחור תאריך'); return; }
-    const exercises = (d.exercises || []).filter(function (e) {
-      return e && (e.name || e.sets || e.reps || e.weight || e.secs);
+    const rows = (d.exercises || []).filter(function (e) {
+      return e && (String(e.name || '').trim() || e.sets || e.reps || e.weight || e.secs);
     });
+    if (rows.some(function (e) { return !String(e.name || '').trim(); })) { toast('חסר שם לתרגיל'); return; }
+    const exercises = rows.map(function (e) {
+      const ex = Object.assign({}, e, { name: String(e.name).trim() });
+      // v59: a live-logged exercise keeps per-set logs; if the numbers were edited
+      // here, the logs no longer match → the edited numbers win
+      const o = ex._o;
+      delete ex._o;
+      if (o && Array.isArray(ex.setLogs) && ex.setLogs.length) {
+        const same = ['sets', 'reps', 'weight', 'secs'].every(function (k) { return String(o[k] == null ? '' : o[k]) === String(ex[k] == null ? '' : ex[k]); });
+        if (!same) delete ex.setLogs;
+      }
+      ['sets', 'reps', 'weight', 'secs'].forEach(function (k) { if (ex[k] !== '' && ex[k] != null && !isNaN(Number(ex[k]))) ex[k] = Number(ex[k]); });
+      return ex;
+    });
+    if (!exercises.length && !(Number(d.duration) > 0) && !String(d.notes || '').trim()) {
+      toast('הוסיפו תרגיל או משך אימון');
+      return;
+    }
     const payload = {
       date: d.date,
       type: d.type || 'full',
@@ -5217,6 +5238,7 @@
     if (action === 'add-tex' || action === 'add-tex-name') {
       const name = action === 'add-tex-name' ? btn.dataset.name : ((document.getElementById('tpl-ex-name') || {}).value || '');
       if (!String(name).trim()) { toast('יש להזין שם תרגיל'); return; }
+      collectTemplateDraft(); // v59: keep the typed template name and fields
       if (!ui.editingTemplate.exercises) ui.editingTemplate.exercises = [];
       const sug = root.FitLive && root.FitLive.planSuggestion ? root.FitLive.planSuggestion(name, '', 8, 12) : { weight: '', reps: 8 };
       const n = String(name).trim();
@@ -5343,7 +5365,10 @@
       const name = nameEl ? nameEl.value.trim() : (ui.editingTemplate.name || '');
       if (!name) { toast('יש לתת שם לתבנית'); return; }
       ui.editingTemplate.name = name;
-      if (!ui.editingTemplate.exercises.length) { toast('הוסיפו לפחות תרגיל אחד'); return; }
+      // v59: an exercise without a name is not saved
+      ui.editingTemplate.exercises = (ui.editingTemplate.exercises || []).filter(function (ex) { return ex && String(ex.name || '').trim(); })
+        .map(function (ex) { ex.name = String(ex.name).trim(); delete ex._quickError; return ex; });
+      if (!ui.editingTemplate.exercises.length) { toast('הוסיפו לפחות תרגיל אחד'); render(); return; }
       const isNew = !ui.editingTemplate.id || String(ui.editingTemplate.id).indexOf('tmp_') === 0;
       if (isNew) Store.addTemplate(Object.assign({}, ui.editingTemplate, { id: undefined }));
       else Store.updateTemplate(ui.editingTemplate.id, ui.editingTemplate);
@@ -6128,7 +6153,7 @@
           date: w.date,
           type: w.type,
           customType: w.customType || '',
-          exercises: (w.exercises && w.exercises.length) ? w.exercises.map(function (e) { return Object.assign({}, e); }) : [{ name: '', sets: '', reps: '', weight: '' }],
+          exercises: (w.exercises && w.exercises.length) ? w.exercises.map(function (e) { return Object.assign({}, e, { _o: { sets: e.sets, reps: e.reps, weight: e.weight, secs: e.secs } }); }) : [{ name: '', sets: '', reps: '', weight: '' }],
           duration: w.duration || '',
           notes: w.notes || ''
         }
@@ -6643,6 +6668,7 @@
       if (el && el.dataset.exk === 'name') updateExAutocomplete(el);
       if (el && el.id === 'live-ex-name') updateLiveExSuggest(el);
       if (el && el.dataset.tex != null) onTexInput(el);
+      if (el && el.id === 'tpl-name' && ui.editingTemplate) ui.editingTemplate.name = el.value;
       if (el && el.dataset.meal != null) syncMeal(el);
       if (el && el.id === 'mc-input') { ui.mcDraft = el.value; el.style.height = 'auto'; el.style.height = Math.min(96, el.scrollHeight) + 'px'; return; }
       if (el && el.id === 'mem-text') {
