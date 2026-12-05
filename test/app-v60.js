@@ -45,8 +45,8 @@ assert(!bad.length, 'form control font-size under 16px:\n' + bad.join('\n'));
 assert(/input\[type="text"\][\s\S]*font-size:\s*16px/.test(css) && /textarea,\s*select\s*\{[\s\S]*font-size:\s*16px/.test(css), 'global 16px rule for text fields');
 
 // 3) AI plan sheet structure + draft persistence
-assert(/class="sheet aip-sheet"/.test(ai) && /class="aip-compose"/.test(ai) && /class="aip-body"/.test(ai), 'plan sheet splits plan and compose');
-assert(/esc\(p\.ask \|\| ''\)/.test(ai), 'מה לשנות? keeps the typed text across renders');
+// v61: the plan sheet was replaced by the workout-plan chat (a page, not a modal)
+assert(!/aip-sheet/.test(ai) && /action === 'ai-plan-open'\) \{ openPlanChat\(null\)/.test(ui), 'old plan sheet replaced by the chat');
 assert(/body\.kb-open \.overlay/.test(css) && /--vv-top/.test(css) && /--vv-top/.test(ui), 'sheets pin to the visual viewport when the keyboard is open');
 
 // 4) modal history: ignore iOS spurious popstate, don't re-push, don't drag from fields

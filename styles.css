@@ -959,19 +959,6 @@ body.kb-open .sheet {
   max-height: 100%;
   padding-bottom: 12px;
 }
-.aip-sheet { display: flex; flex-direction: column; max-height: min(92dvh, 920px); }
-body.kb-open .aip-sheet { max-height: 100%; }
-.aip-body { flex: 1 1 auto; overflow: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
-.aip-compose {
-  flex: 0 0 auto;
-  position: sticky;
-  bottom: 0;
-  background: var(--bg-elev);
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  z-index: 2;
-}
-.aip-compose .field { margin-bottom: 8px; }
 @media (min-width: 640px) {
   .overlay { align-items: center; }
   .sheet { border-radius: 24px; border-bottom: 1px solid var(--line); max-height: 86vh; }
@@ -2842,3 +2829,34 @@ body.kb-open .mc-chips { display: none; }
 .wo-more-menu { position: absolute; top: 48px; inset-inline-end: 0; z-index: 61; min-width: 160px; padding: 6px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--line-strong); box-shadow: 0 12px 30px rgba(10, 0, 25, 0.25); display: flex; flex-direction: column; }
 .mc-more-item.danger, .wo-more-menu .danger { color: var(--danger, #c0392b); }
 .workout-card { padding-block: 6px; }
+
+/* workout-plan chat (proposal prototype) */
+.wc-plan .wc-day { padding: 0; margin-bottom: 6px; overflow: hidden; }
+.wc-day-head { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; padding: 9px 12px; min-height: 48px; text-align: start; }
+.wc-wd { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-card-2); color: var(--accent); font-weight: 700; font-size: 0.82rem; }
+.wc-day-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wc-day-title strong { font-size: 0.95rem; }
+.wc-day-title .muted { font-size: 0.74rem; }
+.wc-day .chev { transition: transform 0.15s; color: var(--text-muted); }
+.wc-day.open .chev { transform: rotate(-90deg); }
+.wc-ex-list { padding: 0 12px 8px; display: flex; flex-direction: column; }
+.wc-ex { padding: 6px 8px; border-radius: 10px; border-top: 1px solid var(--line); }
+.wc-ex:first-child { border-top: 0; }
+.wc-ex-main { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.wc-ex-name { font-size: 0.9rem; }
+.wc-ex-dose { font-weight: 700; font-size: 0.86rem; color: var(--text); white-space: nowrap; }
+.wc-ex-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 1px; }
+.wc-day.mc-fresh { box-shadow: 0 0 0 1.5px var(--accent) inset; }
+.wc-ex.mc-fresh { background: rgba(255, 255, 255, 0.06); box-shadow: inset 3px 0 0 var(--accent); }
+.wc-undo { margin-top: 4px; }
+
+.wc-plan .mc-stats { flex-wrap: wrap; row-gap: 3px; column-gap: 10px; }
+.wc-plan .mc-stats-minor { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; }
+/* v61: inputs of the chats ≥16px so iOS never zooms in */
+.mc-form textarea, #wc-input, .mem-text { font-size: 16px; }
+.wc-ai-btn { white-space: nowrap; }
+.tpl-card .actions { flex-wrap: wrap; }
+.wc-muscles { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.wc-muscles .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wc-day > .wc-day-head:not(button) { cursor: default; }
+.wc-overlap { margin: 4px 2px 8px; }

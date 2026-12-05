@@ -91,13 +91,18 @@
 
   function normalizeTemplate(t) {
     t = t || {};
-    return {
+    const out = {
       id: t.id || uid(),
       name: t.name || '',
       days: Array.isArray(t.days) ? t.days.map(Number) : [],
       type: t.type || '',
+      plan: t.plan || '',
       exercises: (t.exercises || []).map(normalizeTex)
     };
+    // v61: keep the edit time so cloud sync knows which copy is newer (before, every
+    // sync took the server copy and an edit made on this device came back undone)
+    if (t.updatedAt) out.updatedAt = t.updatedAt;
+    return out;
   }
 
   function normalizeMenuFood(f) {
@@ -405,7 +410,8 @@
       exercises: normalizeExerciseList(raw.exercises),
       substitutions: normalizeSubstitutions(raw.substitutions),
       foodLog: Array.isArray(raw.foodLog) ? raw.foodLog.filter(function (r) { return r && r.id; }) : [],
-      nutritionDrop: Array.isArray(raw.nutritionDrop) ? raw.nutritionDrop : []
+      nutritionDrop: Array.isArray(raw.nutritionDrop) ? raw.nutritionDrop : [],
+      recDrop: Array.isArray(raw.recDrop) ? raw.recDrop.filter(function (x) { return x && x.col && x.id; }) : []
     };
   }
 
@@ -1338,9 +1344,25 @@
   function getTemplate(id) {
     return (state.templates || []).find(function (t) { return t.id === id; }) || null;
   }
+  // v61: deleted template ids wait here until the next sync records the delete on the server
+  function dropRec(col, id) {
+    state.recDrop = (state.recDrop || []).filter(function (x) { return !(x.col === col && x.id === id); });
+    state.recDrop.push({ col: col, id: id, at: new Date().toISOString() });
+  }
+  function undropRec(col, id) {
+    if (state.recDrop && state.recDrop.length) state.recDrop = state.recDrop.filter(function (x) { return !(x.col === col && x.id === id); });
+  }
+  function clearRecDrops(list) {
+    const set = {};
+    (list || []).forEach(function (x) { set[x.col + '|' + x.id + '|' + x.at] = 1; });
+    const before = (state.recDrop || []).length;
+    state.recDrop = (state.recDrop || []).filter(function (x) { return !set[x.col + '|' + x.id + '|' + x.at]; });
+    if (state.recDrop.length !== before) persist();
+  }
   function addTemplate(data) {
-    const row = normalizeTemplate(Object.assign({}, data, { id: (data && data.id) || uid() }));
+    const row = touch(normalizeTemplate(Object.assign({}, data, { id: (data && data.id) || uid() })));
     state.templates = state.templates || [];
+    undropRec('templates', row.id);
     state.templates.push(row);
     commit();
     return row;
@@ -1348,12 +1370,13 @@
   function updateTemplate(id, patch) {
     const row = getTemplate(id);
     if (!row) return null;
-    const next = normalizeTemplate(Object.assign({}, row, patch, { id: row.id }));
+    const next = touch(normalizeTemplate(Object.assign({}, row, patch, { id: row.id })));
     state.templates = state.templates.map(function (t) { return t.id === id ? next : t; });
     commit();
     return next;
   }
   function deleteTemplate(id) {
+    if (getTemplate(id)) dropRec('templates', id);
     state.templates = (state.templates || []).filter(function (t) { return t.id !== id; });
     commit();
   }
@@ -1364,6 +1387,7 @@
     copy.id = uid();
     copy.name = (src.name || 'תבנית') + ' (עותק)';
     copy.exercises = (copy.exercises || []).map(function (ex) { ex.id = uid(); return ex; });
+    touch(copy);
     state.templates.push(copy);
     commit();
     return copy;
@@ -1651,6 +1675,7 @@
     clearNutritionAdjust: clearNutritionAdjust,
     restoreNutritionAdjust: restoreNutritionAdjust,
     clearNutritionDrops: clearNutritionDrops,
+    clearRecDrops: clearRecDrops,
     getNutrition: getNutrition,
     upsertWeight: upsertWeight,
     deleteWeight: deleteWeight,

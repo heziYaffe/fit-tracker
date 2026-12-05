@@ -88,6 +88,8 @@ export const TASKS: Record<string, Task> = {
   // The menu chat (v48; streamed since v49). flash-lite answers in ~2-3 s;
   // gemini-3.8-flash never finished in 14 s on the free tier.
   menuchat: { models: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview"], attemptMs: 10000, deadlineMs: 30000, maxOut: 4000, thinking: "low" },
+  // The workout-plan chat (v61): same flash-lite chain and budget as the menu chat, streamed.
+  workchat: { models: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-3-flash-preview"], attemptMs: 10000, deadlineMs: 30000, maxOut: 4000, thinking: "low" },
   plan: { models: ["gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3-flash-preview"], attemptMs: 18000, deadlineMs: 55000, maxOut: 8000, thinking: "low" },
 };
 
@@ -202,6 +204,59 @@ function menuChatSchema(input: Record<string, unknown>) {
   });
 }
 
+// catalog lines from the app: "id|name|muscle|equipment|c|st"
+export function exerciseIds(input: Record<string, unknown>): string[] {
+  return arr(input.catalog, 220).map((l) => clip(l, 80).split("|")[0]).filter(Boolean);
+}
+
+function workChatPrompt(input: Record<string, unknown>) {
+  const mem = clip(input.memory, 3000).trim();
+  const cur = input.current ? clip(JSON.stringify(input.current), 3500) : "";
+  const rec = input.recovery == null || input.recovery === "" ? "לא ידוע" : Math.round(Number(input.recovery)) + "%";
+  const one = input.scope === "template";
+  return {
+    system: "אתה מאמן כוח ישראלי שמנהל בצ'אט קצר בעברית את תוכנית האימונים השבועית של המשתמש, מתוך קטלוג תרגילים סגור.\n" +
+      "ההוראות הקבועות של המשתמש (\"מה אני יודע עליך\") מחייבות תמיד: פציעה או תרגיל שכתוב שאסור – לעולם לא בתוכנית.\n" +
+      "בכל תור בחר action: build (תוכנית חדשה ומלאה) | edit (שינוי בתוכנית הקיימת: החזר את כל הימים; יום או תרגיל שלא ביקשו לשנות – העתק בדיוק) | ask (חסר מידע קריטי: שאלה קצרה אחת, days ריק; אל תשאל סתם) | none (רק תשובה).\n" +
+      "חוקים: 1. exId רק מהקטלוג, מועתק בדיוק. 2. עקרונות ACSM/NSCA: מורכבים קודם, 10-20 סטים שבועיים לקבוצת שריר גדולה, חזרות לפי מטרה (כוח 3-6, מסה 6-12, חיטוב/סיבולת 10-15), מנוחה 60-180 שנ׳. " +
+      "3. זמן: כ-8-10 דקות לתרגיל (45 דק׳≈5, 60≈6, 90≈8). 4. ציוד: רק תרגילים שהעמודה eq שלהם מתאימה לציוד שבהוראות. 5. אל תציע משקלים – האפליקציה ממלאת לפי ההיסטוריה. " +
+      "6. תרגיל החזקה (st): repsMin=repsMax=0 ובהערה שניות. 7. weekday 0=ראשון..6=שבת, פזר ימי מנוחה, שמות ימים קצרים. " +
+      "8. ריקברי נמוך היום: רק להזכיר שהאפליקציה תוריד עומס באותו אימון; לא לשנות את התוכנית בגללו.\n" +
+      (one ? "עכשיו עורכים אימון קיים אחד בלבד (התוכנית הנוכחית = האימון הזה): אין build; ב-edit החזר בדיוק יום אחד – אותו אימון, אותו weekday ואותו שם אלא אם ביקש לשנות.\n" : "") +
+      "memory: עדכוני ההוראות הקבועות רק ממה שהמשתמש כתב בהודעה האחרונה. add: שורות קצרות (עד 10 מילים, גוף ראשון) עם דבר קבוע (פציעה, ציוד, ימים וזמן, העדפה); remove: שורות שהמשתמש ביטל. לא דברים זמניים ולא פרטים מזהים. " +
+      "suggestions: 3 בקשות קצרות (עד 4 מילים) שהמשתמש אולי ירצה לשלוח, בלי סימן שאלה. reply: משפט-שניים חמים – מה שינית ולמה, או השאלה – בלי מספרים מיותרים.",
+    user: "ההוראות הקבועות שלי (מה אני יודע עליך):\n" + (mem || "(ריק)") + "\nריקברי היום: " + rec +
+      "\n" + (cur ? (one ? "האימון שעורכים" : "התוכנית הנוכחית") + " (id=קטלוג, s=סטים, min/max=חזרות, r=מנוחה, ss=סופרסט עם הבא, n=הערה):\n" + cur : "אין עדיין תוכנית.") +
+      "\n\nקטלוג (id|שם|שריר|ציוד|c=מורכב|st=החזקה):\n" + arr(input.catalog, 220).map((l) => clip(l, 80)).join("\n"),
+  };
+}
+
+function workChatSchema(input: Record<string, unknown>) {
+  const ids = exerciseIds(input);
+  const ex = S("OBJECT", {
+    properties: {
+      exId: ids.length ? S("STRING", { format: "enum", enum: ids }) : S("STRING"),
+      sets: S("INTEGER"), repsMin: S("INTEGER"), repsMax: S("INTEGER"), restSec: S("INTEGER"),
+      supersetWithNext: S("BOOLEAN"), notes: S("STRING"),
+    },
+    required: ["exId", "sets", "repsMin", "repsMax"],
+    propertyOrdering: ["exId", "sets", "repsMin", "repsMax", "restSec", "supersetWithNext", "notes"],
+  });
+  return S("OBJECT", {
+    properties: {
+      reply: S("STRING", { description: "משפט-שניים בעברית: מה עשית, או שאלה אחת" }),
+      action: S("STRING", { format: "enum", enum: ["build", "edit", "ask", "none"] }),
+      suggestions: S("ARRAY", { items: S("STRING") }),
+      memory: S("OBJECT", { properties: { add: S("ARRAY", { items: S("STRING") }), remove: S("ARRAY", { items: S("STRING") }) }, required: ["add", "remove"] }),
+      days: S("ARRAY", { items: S("OBJECT", {
+        properties: { name: S("STRING"), weekday: S("INTEGER"), type: S("STRING", { format: "enum", enum: ["chest", "back", "legs", "shoulders", "arms", "full", "custom"] }), exercises: S("ARRAY", { items: ex }) },
+        required: ["name", "weekday", "type", "exercises"], propertyOrdering: ["name", "weekday", "type", "exercises"] }) }),
+    },
+    required: ["reply", "action", "suggestions", "memory", "days"],
+    propertyOrdering: ["reply", "action", "suggestions", "memory", "days"], // reply first → streamable
+  });
+}
+
 function planPrompt(input: Record<string, unknown>) {
   const p = (input.prefs || {}) as Record<string, unknown>;
   const known = arr(input.known, 150).map((x) => clip(x, 40)).join(", ");
@@ -222,9 +277,9 @@ function planPrompt(input: Record<string, unknown>) {
 
 export function buildRequest(task: string, input: Record<string, unknown>, model: string) {
   const spec = TASKS[task];
-  const pr = task === "food" ? foodPrompt(input) : task === "menuchat" ? menuChatPrompt(input) : planPrompt(input);
+  const pr = task === "food" ? foodPrompt(input) : task === "menuchat" ? menuChatPrompt(input) : task === "workchat" ? workChatPrompt(input) : planPrompt(input);
   const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [{ role: "user", parts: [{ text: pr.user }] }];
-  if (task === "plan" || task === "menuchat") {
+  if (task === "plan" || task === "menuchat" || task === "workchat") {
     // earlier turns of the conversation (short), newest last
     const msgs = arr(input.messages, 12) as Array<{ role?: string; text?: string }>;
     for (const m of msgs) {
@@ -234,7 +289,7 @@ export function buildRequest(task: string, input: Record<string, unknown>, model
     }
     if (contents[contents.length - 1].role !== "user") contents.push({ role: "user", parts: [{ text: "המשך." }] });
   }
-  const schema = task === "food" ? FOOD_SCHEMA : task === "menuchat" ? menuChatSchema(input) : PLAN_SCHEMA;
+  const schema = task === "food" ? FOOD_SCHEMA : task === "menuchat" ? menuChatSchema(input) : task === "workchat" ? workChatSchema(input) : PLAN_SCHEMA;
   const thinking = model.indexOf("lite") >= 0 ? "minimal" : spec.thinking;
   return {
     systemInstruction: { parts: [{ text: pr.system }] },
@@ -243,7 +298,7 @@ export function buildRequest(task: string, input: Record<string, unknown>, model
       responseMimeType: "application/json",
       responseSchema: schema,
       maxOutputTokens: spec.maxOut,
-      temperature: task === "food" ? 0.1 : task === "menuchat" ? 0.5 : 0.6,
+      temperature: task === "food" ? 0.1 : task === "menuchat" || task === "workchat" ? 0.5 : 0.6,
       thinkingConfig: { thinkingLevel: thinking },
     },
   };
@@ -293,6 +348,39 @@ export function validateOutput(task: string, out: unknown, input?: Record<string
     const lines = (v: unknown) => arr(v, 6).map((x) => clip(x, 120).replace(/\s+/g, " ").trim()).filter(Boolean);
     const suggestions = arr(o.suggestions, 4).map((x) => clip(x, 40).trim()).filter(Boolean).slice(0, 3);
     return { reply, action, suggestions, memory: { add: lines(mem.add), remove: lines(mem.remove) }, meals: action === "build" || action === "edit" ? meals : [] };
+  }
+  if (task === "workchat") {
+    const acts = ["build", "edit", "ask", "none"];
+    const ids = new Set(exerciseIds(input || {}));
+    const types = ["chest", "back", "legs", "shoulders", "arms", "full", "custom"];
+    const one = !!input && input.scope === "template";
+    let days = arr(o.days, 7).map((d: Record<string, unknown>) => ({
+      name: clip(d && d.name, 30).trim() || "אימון",
+      weekday: Math.round(num(d && d.weekday, 0, 6, 0)),
+      type: types.indexOf(String(d && d.type)) >= 0 ? String(d.type) : "custom",
+      exercises: arr(d && d.exercises, 14).map((e: Record<string, unknown>) => {
+        const rmin = Math.round(num(e && e.repsMin, 0, 50, 8));
+        return {
+          exId: clip(e && e.exId, 60),
+          sets: Math.round(num(e && e.sets, 1, 10, 3)),
+          repsMin: rmin, repsMax: Math.max(rmin, Math.round(num(e && e.repsMax, 0, 60, rmin))),
+          restSec: Math.round(num(e && e.restSec, 0, 600, 90)),
+          supersetWithNext: !!(e && e.supersetWithNext),
+          notes: clip(e && e.notes, 80).trim(),
+        };
+      }).filter((e) => e.exId && (!ids.size || ids.has(e.exId))),
+    })).filter((d) => d.exercises.length);
+    if (one) days = days.slice(0, 1);
+    let action = acts.indexOf(String(o.action)) >= 0 ? String(o.action) : (days.length ? "edit" : "none");
+    if (one && action === "build") action = "edit";
+    const reply = clip(o.reply, 600).trim();
+    if ((action === "ask" || action === "none") && days.length && !reply) action = "edit";
+    if ((action === "build" || action === "edit") && !days.length) return null;
+    if ((action === "ask" || action === "none") && !reply) return null;
+    const mem = (o.memory || {}) as Record<string, unknown>;
+    const lines = (v: unknown) => arr(v, 6).map((x) => clip(x, 120).replace(/\s+/g, " ").trim()).filter(Boolean);
+    const suggestions = arr(o.suggestions, 4).map((x) => clip(x, 40).trim()).filter(Boolean).slice(0, 3);
+    return { reply, action, suggestions, memory: { add: lines(mem.add), remove: lines(mem.remove) }, days: action === "build" || action === "edit" ? days : [] };
   }
   if (task === "plan") {
     const plan = (o.plan || {}) as Record<string, unknown>;

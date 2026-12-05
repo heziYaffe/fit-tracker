@@ -103,6 +103,12 @@
     COLLECTIONS.forEach(function (col) {
       next[col] = mergeRecords(local[col] || [], remote[col] || [], remote.__tomb && remote.__tomb[col]);
     });
+    // v61: rows deleted here since the last sync (templates) do not come back from the server copy
+    (local.recDrop || []).forEach(function (x) {
+      if (!x || !next[x.col]) return;
+      const at = Date.parse(x.at) || 0;
+      next[x.col] = next[x.col].filter(function (r) { return !(r && r.id === x.id && (Date.parse(r.updatedAt || r.updated_at || 0) || 0) <= at); });
+    });
     if (remote.settings && local.settings) {
       const lt = Date.parse((local.settings && local.settings.updatedAt) || 0) || 0;
       const rt = Date.parse((remote.settings && remote.settings.updatedAt) || 0) || 0;
@@ -132,6 +138,14 @@
       if (!x || !x.id || liveNut[x.id]) return;
       const at = x.at || new Date().toISOString();
       rows.push({ collection: 'nutrition', record_id: x.id, data: { id: x.id, date: x.date, deletedAt: at, updatedAt: at }, updated_at: at, deleted_at: at });
+    });
+    const seenRec = {};
+    rows.forEach(function (r) { seenRec[r.collection + '|' + r.record_id] = 1; });
+    (state.recDrop || []).forEach(function (x) {
+      if (!x || !x.col || !x.id || seenRec[x.col + '|' + x.id]) return;   // re-added (undo) → the live row wins
+      seenRec[x.col + '|' + x.id] = 1;
+      const at = x.at || new Date().toISOString();
+      rows.push({ collection: x.col, record_id: x.id, data: { id: x.id, deletedAt: at, updatedAt: at }, updated_at: at, deleted_at: at });
     });
     if (state.settings) {
       rows.push({
@@ -509,6 +523,7 @@
   function push(state) {
     if (!authUser) return Promise.reject(new Error('not-signed-in'));
     const dropped = (state.nutritionDrop || []).map(function (x) { return x && x.id; }).filter(Boolean);
+    const recDropped = (state.recDrop || []).slice();
     const rows = packCollections(state).map(function (r) {
       return Object.assign({ user_id: authUser.user.id }, r);
     });
@@ -523,6 +538,7 @@
       // read the (empty) body so the browser does not log the request as aborted
       return res.text().catch(function () { return ''; }).then(function () {
         if (dropped.length && root.FitStore && root.FitStore.clearNutritionDrops) root.FitStore.clearNutritionDrops(dropped);
+        if (recDropped.length && root.FitStore && root.FitStore.clearRecDrops) root.FitStore.clearRecDrops(recDropped);
         return { pushed: rows.length };
       });
     });

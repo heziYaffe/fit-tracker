@@ -1494,9 +1494,11 @@
 
   // «מה אני יודע עליך» (v49): one free-text field, like a system prompt.
   // Collapsed by default; the model adds/removes lines from the chat.
+  function MemX() { return ui.planChat && root.FitWorkoutChat ? root.FitWorkoutChat : MCx(); }
   function renderMemoryCard() {
-    const M = MCx();
+    const M = MemX();
     if (!M) return '';
+    const wk = !!ui.planChat;
     const text = M.memoryText(state());
     const list = M.memory(state());
     const open = !!ui.memOpen;
@@ -1505,22 +1507,22 @@
     let body = '';
     if (open) {
       body = '<textarea id="mem-text" class="mem-text" rows="8" maxlength="' + (M.MEM_MAX || 3000) + '" dir="auto" ' +
-        'placeholder="' + esc('למשל:\nלא אוכל טונה\nאין לי זמן לבשל בבוקר\nמתאמן ב-18:00, ארוחה גדולה אחרי האימון') + '">' + esc(draft) + '</textarea>' +
+        'placeholder="' + esc(wk ? 'למשל:\nכאב בכתף ימין, בלי לחיצת כתפיים מעל הראש\nמתאמן 4 פעמים בשבוע, 60 דקות\nיש לי חדר כושר בבניין, בלי מכונות כבלים\nמעדיף סופרסטים כשאין זמן' : 'למשל:\nלא אוכל טונה\nאין לי זמן לבשל בבוקר\nמתאמן ב-18:00, ארוחה גדולה אחרי האימון') + '">' + esc(draft) + '</textarea>' +
         '<div class="mem-row"><span class="mem-state">' + (dirty ? 'לא נשמר' : 'נשמר') + '</span>' +
         '<button type="button" class="btn primary sm" data-action="mem-save">שמירה</button>' +
         '<button type="button" class="linkish" data-action="mem-cancel">ביטול</button></div>' +
-        '<ul class="mem-help"><li>שורה לכל דבר: מה לא אוכל, מה אוהב, הרגלים ושעות.</li>' +
+        '<ul class="mem-help"><li>' + (wk ? 'שורה לכל דבר: פציעות, ציוד, ימים וזמן, מה אוהב ומה לא.' : 'שורה לכל דבר: מה לא אוכל, מה אוהב, הרגלים ושעות.') + '</li>' +
         '<li>נשלח ל-AI עם כל הודעה, כמו שהוא.</li>' +
-        '<li>גם מה שתכתוב בצ׳אט («אני לא אוכל טונה») יתווסף לכאן.</li>' +
+        '<li>' + (wk ? 'גם מה שתכתוב בצ׳אט («כואב לי הכתף») יתווסף לכאן.' : 'גם מה שתכתוב בצ׳אט («אני לא אוכל טונה») יתווסף לכאן.') + '</li>' +
         '<li>בלי שם, טלפון או פרטים מזהים.</li></ul>';
     }
-    const sum = list.length ? list.slice(0, 3).join(' · ') + (list.length > 3 ? ' …' : '') : 'עוד ריק · לחץ כדי לכתוב מה חשוב לך באוכל';
+    const sum = list.length ? list.slice(0, 3).join(' · ') + (list.length > 3 ? ' …' : '') : 'עוד ריק · לחץ כדי לכתוב מה חשוב לך באימונים'.replace('באימונים', wk ? 'באימונים' : 'באוכל');
     return '<section class="card mem-card' + (open ? ' open' : '') + (dirty ? ' dirty' : '') + '"><button type="button" class="mem-head" data-action="mem-toggle" aria-expanded="' + open + '">' +
       '<span class="mem-title"><strong>מה אני יודע עליך</strong> <span class="mem-count">' + list.length + '</span>' +
       (open ? '' : '<span class="mem-sum">' + esc(sum) + '</span>') + '</span><span class="chev" aria-hidden="true">‹</span></button>' + body + '</section>';
   }
   function saveMemoryDraft(quiet) {
-    const M = MCx();
+    const M = MemX();
     if (!M || ui.memDraft == null) return false;
     const el = document.getElementById('mem-text');
     const v = el ? el.value : ui.memDraft;
@@ -1550,7 +1552,7 @@
       const st = card.querySelector('.mem-state');
       if (st) st.textContent = 'נשמר';
       const cnt = card.querySelector('.mem-count');
-      if (cnt && MCx()) cnt.textContent = String(MCx().memory(state()).length);
+      if (cnt && MemX()) cnt.textContent = String(MemX().memory(state()).length);
     }
     syncMemEditing();
   }
@@ -1710,6 +1712,307 @@
       '<button type="button" class="head-btn mc-mem-btn' + (ui.memOpen ? ' on' : '') + '" data-action="mem-toggle" aria-expanded="' + !!ui.memOpen + '" aria-label="מה אני יודע עליך (' + memN + ')" title="מה אני יודע עליך"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.5a6.5 6.5 0 0 0-3.9 11.7c.6.5.9 1.1.9 1.8V18h6v-1c0-.7.3-1.3.9-1.8A6.5 6.5 0 0 0 12 3.5ZM9.5 21h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + (memN ? '<span class="mc-mem-n">' + memN + '</span>' : '') + '</button>' +
       more + '<button type="button" class="btn mc-done" data-action="mc-close">סיום</button>', { noGear: true }) +
       banner + (ui.memOpen ? renderMemoryCard() : '') + '<div class="mc-menu">' + menuHtml + '</div><div class="mc-spacer"></div>' + renderChatSheet();
+  }
+
+
+  // ---------- workout-plan chat (v61) ----------
+  // Same layout as the menu chat: the plan (or the one workout being edited)
+  // on top, the chat as a bottom sheet. Scope: the plan, or one template.
+  function WCx() { return root.FitWorkoutChat || null; }
+  const WD_SHORT = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+  function wcChangedNames(ch) {
+    const out = {};
+    if (!ch || ch.undone) return out;
+    (ch.after || []).forEach(function (t) {
+      const b = (ch.before || []).find(function (x) { return x.id === t.id; });
+      (t.exercises || []).forEach(function (e) {
+        const o = b ? (b.exercises || []).find(function (x) { return x.name === e.name; }) : null;
+        if (!o || o.sets !== e.sets || o.repsMin !== e.repsMin || o.repsMax !== e.repsMax) out[t.id + '|' + e.name] = 1;
+      });
+      if (b && b.name !== t.name) out[t.id + '|'] = 1;
+    });
+    return out;
+  }
+  function wcLatestChange() {
+    const W = WCx();
+    const latest = W.latestModelId();
+    const msg = latest ? W.messages().filter(function (m) { return m.id === latest; })[0] : null;
+    return msg && msg.change ? W.change(msg.change) : null;
+  }
+  function wcMsgHtml(m, isLast) {
+    const W = WCx();
+    if (m.role === 'user') return '<div class="mc-msg user">' + esc(m.text) + '</div>';
+    if (m.error) {
+      return '<div class="mc-msg model err"><p>לא הצלחתי לענות כרגע. <span class="muted">' + esc(m.text) + '</span></p>' +
+        (isLast ? '<div class="mc-row"><button type="button" class="btn primary sm" data-action="wc-retry" data-id="' + esc(m.id) + '">נסה שוב</button></div>' : '') + '</div>';
+    }
+    const canUndo = W.latestModelId() === m.id;
+    let extra = '';
+    if (m.missing && m.missing.length) {
+      const x = m.missing[0];
+      const mine = W.catalog().some(function (c) { return c.mine && c.name === x.phrase; });
+      extra += '<div class="mc-note mc-missing">' + m.missing.map(function (y) { return 'לא מצאתי במאגר את «' + esc(y.phrase) + '».'; }).join('<br>');
+      if (mine) extra += ' <span class="muted">נוסף לתרגילים שלי · שלח שוב את הבקשה</span>';
+      else if (ui.wcAddEx === m.id) {
+        const ML = (root.FitExercises && root.FitExercises.MUSCLE_LABEL) || {};
+        extra += '<div class="wc-muscles" role="group" aria-label="איזה שריר?"><span class="muted">איזה שריר עובד ב«' + esc(x.phrase) + '»?</span><div class="chips">' +
+          ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'full'].map(function (k) {
+            return '<button type="button" class="chip" data-action="wc-add-ex-m" data-m="' + k + '" data-phrase="' + esc(x.phrase) + '">' + esc(ML[k]) + '</button>';
+          }).join('') + '</div></div>';
+      } else extra += ' <button type="button" class="linkish" data-action="wc-add-ex" data-id="' + esc(m.id) + '">הוספת תרגיל</button>';
+      extra += '</div>';
+    }
+    if (m.dropped) extra += '<div class="mc-note muted">' + m.dropped + ' תרגילים שלא מהמאגר לא נכנסו.</div>';
+    const ch = m.change ? W.change(m.change) : null;
+    if (ch) {
+      if (!canUndo) {
+        extra += '<div class="mc-note muted">' + (ch.undone ? 'בוטל · ' : 'שונו: ') + esc(ch.lines.map(function (l) { return l.day; }).join(', ')) + '</div>';
+      } else {
+        extra += '<div class="mc-note mc-changes">' + ch.lines.map(function (l) {
+          return '<div class="mc-change' + (ch.undone ? ' undone' : '') + '"><span><b>' + esc(l.day) + ':</b> ' + esc(l.text) + '</span></div>';
+        }).join('') + '<div class="mc-change">' + (ch.undone ? '<span class="muted">בוטל</span>'
+          : '<button type="button" class="btn sm wc-undo" data-action="wc-undo" data-id="' + esc(ch.id) + '">↺ ביטול השינוי</button>') + '</div></div>';
+      }
+    }
+    if (m.mem && m.mem.length) {
+      extra += '<div class="mc-note mem mc-change"><span>' + m.mem.map(function (op) { return (op.op === 'add' ? 'נשמר בזיכרון: ' : 'הוסר מהזיכרון: ') + esc(op.text); }).join('<br>') + '</span>' +
+        (m.memUndone ? '<span class="muted">בוטל</span>' : (canUndo ? '<button type="button" class="mc-undo-ic" data-action="wc-mem-undo" data-id="' + esc(m.id) + '" aria-label="ביטול השמירה בזיכרון" title="ביטול">↺</button>' : '')) + '</div>';
+    }
+    return '<div class="mc-msg model' + (m.ask ? ' ask' : '') + '">' + esc(m.text) + extra + '</div>';
+  }
+  function wcDayHtml(t, open, hl, fixed) {
+    const rows = (t.exercises || []).map(function (ex) {
+      const stat = ex.static || (!ex.repsMin && !ex.repsMax);
+      const reps = ex.repsMode === 'max' ? 'MAX' : (stat ? (ex.secsMin ? ex.secsMin + ' שנ׳' : 'החזקה') : (ex.repsMin === ex.repsMax ? ex.repsMin : ex.repsMin + '–' + ex.repsMax));
+      let rec = null;
+      try { rec = E.recommendNextLoad(state(), ex.name, { sets: ex.sets, repsMin: ex.repsMin, repsMax: ex.repsMax, static: ex.static, bodyweight: ex.bodyweight }); } catch (e) { rec = null; }
+      return '<div class="wc-ex' + (hl[t.id + '|' + ex.name] ? ' mc-fresh' : '') + '"><div class="wc-ex-main"><span class="wc-ex-name">' + esc(ex.name) + (ex.supersetId ? ' <span class="kicker">· סופרסט</span>' : '') + '</span>' +
+        '<span class="wc-ex-dose" dir="ltr">' + ex.sets + '×' + esc(reps) + '</span></div>' +
+        (rec && rec.label ? '<div class="wc-ex-sub">המלצה: ' + esc(rec.label) + '</div>' : '') + '</div>';
+    }).join('');
+    const wds = (t.days || []).map(function (d) { return WD_SHORT[d] || ''; }).filter(Boolean);
+    const any = Object.keys(hl).some(function (k) { return k.indexOf(t.id + '|') === 0; });
+    const head = '<span class="wc-wd">' + esc(wds[0] || '·') + '</span><span class="wc-day-title"><strong>' + esc(t.name || 'אימון') + '</strong>' +
+      '<span class="muted">' + (t.exercises || []).length + ' תרגילים · ~' + WCx().minutesOf(t) + ' דק׳' + (wds.length > 1 ? ' · ' + esc(wds.join(' ')) : '') + '</span></span>';
+    return '<section class="card wc-day' + (open ? ' open' : '') + (any ? ' mc-fresh' : '') + '" data-tid="' + esc(t.id) + '">' +
+      (fixed ? '<div class="wc-day-head">' + head + '</div>'
+        : '<button type="button" class="wc-day-head" data-action="wc-day" data-id="' + esc(t.id) + '" aria-expanded="' + open + '">' + head + '<span class="chev" aria-hidden="true">‹</span></button>') +
+      (open ? '<div class="wc-ex-list">' + (rows || '<p class="muted">אין תרגילים עדיין</p>') + '</div>' : '') + '</section>';
+  }
+  function wcStreamBubble(text, action) {
+    const W = WCx();
+    if (!text) return '<div class="mc-msg model typing" id="mc-stream"><span class="spin" aria-hidden="true"></span> חושב…</div>';
+    const working = action === 'build' || action === 'edit';
+    const what = W.scope() ? 'מעדכן את האימון…' : (action === 'build' ? 'בונה את התוכנית…' : 'מעדכן את התוכנית…');
+    return '<div class="mc-msg model streaming' + (working ? ' working' : '') + '" id="mc-stream"><span class="mc-stream-text">' + esc(text) + '</span>' +
+      (working ? '<span class="mc-working"><span class="spin" aria-hidden="true"></span> ' + what + '</span>' : '') + '</div>';
+  }
+  function onPlanStream(text, action) {
+    const el = document.getElementById('mc-stream');
+    if (!el || !ui.planChat) return;
+    const log = document.getElementById('mc-log');
+    const atEnd = !log || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const span = el.querySelector('.mc-stream-text');
+    const working = action === 'build' || action === 'edit';
+    if (text && span && el.classList.contains('working') === working) span.textContent = text;
+    else el.outerHTML = wcStreamBubble(text, action);
+    if (log && atEnd) log.scrollTop = log.scrollHeight;
+  }
+  function renderPlanChatSheet() {
+    const W = WCx();
+    const msgs = W.messages();
+    const busy = W.isBusy();
+    const avail = W.available();
+    const open = ui.mcOpen !== false;
+    const sc = W.scope();
+    const has = W.rows().length > 0;
+    const shown = open ? msgs.slice(-40) : msgs.slice(-1);
+    let log = '';
+    if (!msgs.length) {
+      const st = W.state();
+      if (st.autoReset) log += '<div class="mc-sys muted">שיחה חדשה · הקודמת נסגרה אחרי 6 שעות בלי הודעות. ' + (sc ? 'האימון' : 'התוכנית') + ' והזיכרון נשמרו.</div>';
+      log += '<div class="mc-msg model">' + (sc ? 'זה האימון שלך למעלה. כתוב מה לשנות, למשל «תחליף את הלחיצה בכתפיים» או «תקצר ל-45 דקות», ואעדכן אותו מיד.'
+        : (has ? 'התוכנית שלך למעלה. כתוב מה לשנות, למשל «בלי דדליפט» או «יום רגליים קצר יותר», ואעדכן מיד.'
+          : 'היי! ספר לי כמה ימים בשבוע אתה מתאמן, באיזה ציוד, כמה זמן יש לך, מה המטרה ואם יש פציעות, ואבנה תוכנית. אפשר גם ללחוץ על הצעה.')) +
+        (W.memory(state()).length ? '' : '<div class="mc-note muted">מה שחשוב לך נשמר ב«מה אני יודע עליך» (💡 למעלה).</div>') + '</div>';
+    }
+    log += shown.map(function (m, i) { return wcMsgHtml(m, i === shown.length - 1 && !busy); }).join('');
+    if (busy) log += wcStreamBubble(W.streamText(), W.streamAction());
+    const chips = avail && !busy && open ? '<div class="mc-chips">' + W.chips().slice(0, 3).map(function (c) {
+      return '<button type="button" class="chip" data-action="wc-chip" data-text="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join('') + '</div>' : '';
+    const form = avail
+      ? '<div class="mc-form"><textarea id="wc-input" rows="1" maxlength="500" enterkeyhint="send" placeholder="' + (sc || has ? 'מה לשנות?' : 'איזו תוכנית בא לך?') + '">' + esc(ui.wcDraft || '') + '</textarea>' +
+        '<button type="button" class="btn primary mc-send" data-action="wc-send" aria-label="שליחה"' + (busy ? ' disabled' : '') + '><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>'
+      : '<div class="mc-off"><p class="hp-legend">הצ׳אט עם ה-AI זמין אחרי התחברות לחשבון (הגדרות ← סנכרון).</p></div>';
+    return '<div class="mc-sheet' + (open ? ' open' : '') + '" id="mc-sheet"><button type="button" class="mc-handle" data-action="mc-toggle" aria-expanded="' + open + '"><span class="mc-grip"></span>' +
+      (open ? '<span class="sr-only">הקטנת השיחה</span>' : '<span>הצגת השיחה' + (msgs.length ? ' (' + msgs.length + ')' : '') + '</span>') + '</button>' +
+      '<div class="mc-log" id="mc-log" aria-live="polite">' + log + '</div>' + chips + form + '</div>';
+  }
+  function renderPlanChat() {
+    const W = WCx();
+    const sc = W.scope();
+    if (W.scopeMissing()) {
+      return pageHead('<h1>עריכה עם AI</h1>', '<button type="button" class="btn mc-done" data-action="wc-close">סיום</button>', { noGear: true }) +
+        '<section class="card"><p>האימון הזה נמחק, אז אין מה לערוך.</p></section>';
+    }
+    const rows = W.rows();
+    const msgs = W.messages();
+    const lastCh = wcLatestChange();
+    const hl = wcChangedNames(lastCh);
+    let planHtml;
+    if (sc) {
+      planHtml = rows.map(function (t) { return wcDayHtml(t, true, hl, true); }).join('');
+    } else if (rows.length) {
+      const ws = W.weeklySets(rows);
+      const ML = (root.FitExercises && root.FitExercises.MUSCLE_LABEL) || {};
+      const order = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core'];
+      const total = rows.reduce(function (s, t) { return s + (t.exercises || []).length; }, 0);
+      const stat = function (k) { const v = ws[k] || 0; const off = k !== 'core' && k !== 'arms' && (v < 8 || v > 22); return '<span class="mc-stat' + (off ? ' off' : '') + '">' + ML[k] + ' <b dir="ltr">' + v + '</b></span>'; };
+      planHtml = '<div class="mc-stats" aria-label="סטים בשבוע לכל קבוצת שריר"><span class="mc-stat">' + rows.length + ' ימים · ' + total + ' תרגילים · סטים בשבוע:</span>' +
+        '<span class="mc-stats-minor">' + order.map(stat).join('') + '</span></div>' +
+        rows.map(function (t, i) {
+          const changed = Object.keys(hl).some(function (k) { return k.indexOf(t.id + '|') === 0; });
+          const open = ui.wcOpen && ui.wcOpen[t.id] != null ? !!ui.wcOpen[t.id] : (changed || (!Object.keys(hl).length && i === 0));
+          return wcDayHtml(t, open, hl, false);
+        }).join('');
+      const others = Store.listTemplates().filter(function (t) { return t.plan !== W.TAG && (t.days || []).some(function (d) { return rows.some(function (r) { return (r.days || []).indexOf(d) >= 0; }); }); });
+      if (others.length) planHtml += '<p class="hp-legend wc-overlap">יש לך עוד ' + others.length + ' תבניות שקבועות לאותם ימים (' + esc(others.map(function (t) { return t.name; }).slice(0, 3).join(', ')) + '). אפשר לערוך או למחוק אותן במסך התבניות.</p>';
+    } else planHtml = '<div class="mc-empty-ph">התוכנית תופיע כאן</div>';
+    const items = [];
+    if (lastCh && !lastCh.undone) items.push('<button type="button" class="mc-more-item" data-action="wc-undo" data-id="' + esc(lastCh.id) + '">↺ ביטול התשובה האחרונה</button>');
+    if (W.canUndoAll()) items.push('<button type="button" class="mc-more-item" data-action="wc-undo-all">↺ ביטול כל השינויים מהשיחה</button>');
+    if (msgs.length) items.push('<button type="button" class="mc-more-item" data-action="wc-new">שיחה חדשה</button>');
+    if (!sc && rows.length) items.push('<button type="button" class="mc-more-item" data-action="wc-fresh">תוכנית חדשה מאפס</button>');
+    const memN = W.memory(state()).length;
+    const more = items.length ? '<div class="mc-more-wrap"><button type="button" class="head-btn mc-more-btn" data-action="wc-more" aria-haspopup="true" aria-expanded="' + !!ui.mcMore + '" aria-label="עוד פעולות">⋯</button>' +
+      (ui.mcMore ? '<button type="button" class="mc-more-backdrop" data-action="wc-more" aria-label="סגירה"></button><div class="mc-more-menu" role="menu">' + items.join('') + '</div>' : '') + '</div>' : '';
+    const title = sc ? '<h1>' + esc((rows[0] && rows[0].name) || 'אימון') + '</h1><p class="kicker">עריכה עם AI</p>' : '<h1>התוכנית שלי</h1>';
+    return pageHead(title,
+      '<button type="button" class="head-btn mc-mem-btn' + (ui.memOpen ? ' on' : '') + '" data-action="mem-toggle" aria-expanded="' + !!ui.memOpen + '" aria-label="מה אני יודע עליך (' + memN + ')" title="מה אני יודע עליך"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      more + '<button type="button" class="btn mc-done" data-action="wc-close">סיום</button>', { noGear: true }) +
+      (ui.memOpen ? renderMemoryCard() : '') + '<div class="mc-menu wc-plan">' + planHtml + '</div><div class="mc-spacer"></div>' + renderPlanChatSheet();
+  }
+  function afterPlanChatRender(keep) {
+    const log = document.getElementById('mc-log');
+    if (log) log.scrollTop = log.scrollHeight;
+    const sheet = document.getElementById('mc-sheet');
+    if (sheet) document.documentElement.style.setProperty('--mc-pad', (sheet.offsetHeight + 12) + 'px');
+    const ta = document.getElementById('wc-input');
+    if (ta) { ta.style.height = 'auto'; ta.style.height = Math.min(96, ta.scrollHeight) + 'px'; }
+    // a reply that changed the plan → bring the (first) changed day into view
+    const W = WCx();
+    const msgs = W.messages();
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === 'model' && last.change && ui.wcSeen !== last.id) {
+      const first = ui.wcSeen == null;
+      ui.wcSeen = last.id;
+      if (!first) scrollToChangedDay();
+    } else if (last && ui.wcSeen == null) ui.wcSeen = last.id;
+    if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch (e) { /* ignore */ } } }
+  }
+  function scrollToChangedDay() {
+    const card = document.querySelector('.wc-plan .wc-day.mc-fresh');
+    if (!card) return;
+    const sheet = document.getElementById('mc-sheet');
+    const bottom = sheet ? sheet.getBoundingClientRect().top : window.innerHeight;
+    const r = card.getBoundingClientRect();
+    if (r.top >= 8 && r.bottom <= bottom - 8) return;
+    try { window.scrollTo({ top: Math.max(0, window.scrollY + r.top - 12), behavior: reducedMotion() ? 'auto' : 'smooth' }); } catch (e) { /* ignore */ }
+  }
+  function sendPlanChat(text, opts) {
+    const W = WCx();
+    if (!W) return;
+    ui.mcMore = false;
+    W.send(text, opts);
+    render();
+  }
+  function openPlanChat(tplId) {
+    const W = WCx();
+    if (!W || W.isBusy()) { if (W) { ui.planChat = true; ui.tab = 'workouts'; render(); } return; }
+    if (ui.modal) closeModal();
+    W.setScope(tplId || null);
+    ui.planChat = true;
+    ui.tab = 'workouts';
+    ui.editingTemplate = null;
+    ui.wcOpen = null;
+    ui.wcSeen = null;
+    ui.wcAddEx = null;
+    ui.mcMore = false;
+    ui.memOpen = false;
+    ui.wcDraft = '';
+    render();
+    try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+  }
+  function wcAction(action, btn) {
+    const W = WCx();
+    if (!W) return false;
+    if (action === 'wc-open') { openPlanChat(null); return true; }
+    if (action === 'wc-open-tpl') { openPlanChat(btn.dataset.id); return true; }
+    if (action === 'wc-close') {
+      leaveMemoryText(); if (ui.memDraft != null) saveMemoryDraft(true);
+      document.body.classList.remove('mc-typing');
+      ui.planChat = false; ui.memOpen = false; ui.mcMore = false;
+      render();
+      try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+      return true;
+    }
+    if (action === 'wc-more') { ui.mcMore = !ui.mcMore; render(); return true; }
+    if (action === 'wc-day') { ui.wcOpen = Object.assign({}, ui.wcOpen); ui.wcOpen[btn.dataset.id] = btn.getAttribute('aria-expanded') !== 'true'; render(); return true; }
+    if (action === 'wc-send') {
+      const ta = document.getElementById('wc-input');
+      const txt = ta ? String(ta.value || '').trim() : '';
+      if (!txt) { toast('כתוב משהו'); return true; }
+      ui.wcDraft = '';
+      sendPlanChat(txt);
+      return true;
+    }
+    if (action === 'wc-chip') { sendPlanChat(btn.dataset.text || ''); return true; }
+    if (action === 'wc-retry') { ui.mcMore = false; W.retry(btn.dataset.id); render(); return true; }
+    if (action === 'wc-undo') {
+      ui.mcMore = false;
+      const r = W.undoChange(btn.dataset.id);
+      toast(r.ok ? 'השינוי בוטל' : 'אי אפשר לבטל: ' + (W.scope() ? 'האימון' : 'התוכנית') + ' שונה שוב אחר כך');
+      render();
+      return true;
+    }
+    if (action === 'wc-undo-all') {
+      ui.mcMore = false;
+      openModal('confirm', {
+        title: 'לבטל את כל השינויים?', message: (W.scope() ? 'האימון יחזור' : 'התוכנית תחזור') + ' למה שהיה לפני השיחה. ההודעות והזיכרון נשארים.',
+        okLabel: 'כן, לבטל הכל', cancelLabel: 'להשאיר', danger: true,
+        onOk: function () { closeModal(); if (W.undoAll()) toast('חזר למה שהיה לפני השיחה'); }
+      });
+      return true;
+    }
+    if (action === 'wc-new') {
+      ui.mcMore = false;
+      openModal('confirm', {
+        title: 'שיחה חדשה', message: 'ההודעות הקודמות יימחקו ולא יישלחו יותר ל-AI. ' + (W.scope() ? 'האימון' : 'התוכנית') + ' והזיכרון נשארים.',
+        okLabel: 'התחל שיחה חדשה', cancelLabel: 'להשאיר',
+        onOk: function () { closeModal(); ui.wcSeen = null; if (W.newConversation()) toast('התחלנו שיחה חדשה'); }
+      });
+      return true;
+    }
+    if (action === 'wc-fresh') {
+      ui.mcMore = false;
+      openModal('confirm', {
+        title: 'תוכנית חדשה מאפס', message: 'השיחה תתחיל מחדש והזיכרון נשמר. אפשר לחזור לתוכנית הנוכחית עם «ביטול כל השינויים».',
+        okLabel: 'בנה תוכנית חדשה',
+        onOk: function () { closeModal(); sendPlanChat('תבנה לי תוכנית חדשה מאפס', { fresh: true }); }
+      });
+      return true;
+    }
+    if (action === 'wc-add-ex') { ui.wcAddEx = btn.dataset.id; render(); return true; }
+    if (action === 'wc-add-ex-m') {
+      W.addCustom(btn.dataset.phrase, btn.dataset.m);
+      ui.wcAddEx = null;
+      toast('«' + btn.dataset.phrase + '» נוסף לתרגילים שלי · שלח שוב את הבקשה');
+      render();
+      return true;
+    }
+    if (action === 'wc-mem-undo') { if (W.undoMemory(btn.dataset.id)) toast('הזיכרון חזר למה שהיה'); render(); return true; }
+    return false;
   }
 
   function afterMenuChatRender(keep) {
@@ -2770,12 +3073,13 @@
           return found ? found.short : d;
         }).join(' · ');
         const n = (tpl.exercises || []).length;
-        return '<div class="card tpl-card">' +
-          '<div><div class="title">' + esc(tpl.name || 'תבנית') + '</div>' +
+        return '<div class="card tpl-card" data-tid="' + esc(tpl.id) + '">' +
+          '<div><div class="title">' + esc(tpl.name || 'תבנית') + (tpl.plan === 'mine' ? ' <span class="kicker">· התוכנית שלי</span>' : '') + '</div>' +
           '<div class="meta">' + n + ' תרגילים' + (days ? ' · ' + days : '') + '</div></div>' +
           '<button type="button" class="btn primary tiny" data-action="start-template" data-id="' + esc(tpl.id) + '">התחל</button>' +
           '<div class="actions">' +
           '<button type="button" class="btn tiny" data-action="edit-template" data-id="' + esc(tpl.id) + '">עריכה</button>' +
+          (root.FitWorkoutChat ? '<button type="button" class="btn tiny wc-ai-btn" data-action="wc-open-tpl" data-id="' + esc(tpl.id) + '">✨ עריכה עם AI</button>' : '') +
           '<button type="button" class="btn tiny" data-action="dup-template" data-id="' + esc(tpl.id) + '">שכפול</button>' +
           '<button type="button" class="btn tiny danger" data-action="del-template" data-id="' + esc(tpl.id) + '">מחיקה</button>' +
           '</div></div>';
@@ -2783,7 +3087,7 @@
     }
     return '<div class="section-title"><h2>תבניות אימון</h2>' +
       '<button type="button" class="linkish" data-action="new-template">+ חדשה</button></div>' +
-      '<button type="button" class="btn wide" data-action="ai-plan-open" style="margin-bottom:10px">✨ בניית תוכנית עם AI</button>' + body;
+      '<button type="button" class="btn wide" data-action="wc-open" style="margin-bottom:10px">✨ ' + (root.FitWorkoutChat && root.FitWorkoutChat.hasPlan() ? 'שינוי התוכנית בצ׳אט' : 'בונים תוכנית בצ׳אט') + '</button>' + body;
   }
 
   function renderTemplateEditor() {
@@ -3555,7 +3859,7 @@
       (rows ? '<div class="list">' + rows + '</div>' : '<p class="hp-legend">אין תבניות עדיין. אפשר להתחיל אימון חופשי או לבנות תבנית.</p>') +
       '<button type="button" class="btn wide" data-action="start-live" style="margin-top:12px">אימון חופשי</button>' +
       '<button type="button" class="btn wide" data-action="new-template" style="margin-top:8px">בניית תבנית חדשה</button>' +
-      '<button type="button" class="btn wide" data-action="ai-plan-open" style="margin-top:8px">✨ תוכנית עם AI</button></div>';
+      '<button type="button" class="btn wide" data-action="wc-open" style="margin-top:8px">✨ תוכנית בצ׳אט עם AI</button></div>';
   }
 
   function renderStartPreview() {
@@ -3717,7 +4021,6 @@
     else if (type === 'fit-detail') overlay.innerHTML = renderFitDetailSheet();
     else if (type === 'metric-info') overlay.innerHTML = renderMetricInfoSheet();
     else if (type === 'live-swap') overlay.innerHTML = renderSwapExerciseSheet();
-    else if (type === 'ai-plan' && root.FitAI) overlay.innerHTML = root.FitAI.renderPlanSheet(state());
     else overlay.innerHTML = '';
     bindSheetDrag(overlay);
     if (type === 'cardio-log') startCardioClock();
@@ -4353,6 +4656,7 @@
     else if (liveOn) html += renderLive();
     else if (ui.editingTemplate) html += renderTemplateEditor();
     else if (ui.editingMenu) html += renderMenuEditor();
+    else if (ui.planChat && ui.tab === 'workouts' && root.FitWorkoutChat) html += renderPlanChat();
     else if (ui.menuChat && ui.tab === 'nutrition' && MCx()) html += renderMenuChat();
     else if (ui.view === 'summary') html += renderSummary();
     else if (ui.view === 'body') html += renderBody();
@@ -4363,16 +4667,18 @@
     else if (ui.tab === 'progress') html += renderProgress();
     else if (ui.tab === 'settings') html += renderSettings();
     const ae = document.activeElement;
-    const keep = ae && ae.id && /^(mc-input|mem-text)$/.test(ae.id)
+    const keep = ae && ae.id && /^(mc-input|wc-input|mem-text)$/.test(ae.id)
       ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd } : null;
     main.innerHTML = html;
-    const chatOn = !!(ui.menuChat && ui.tab === 'nutrition' && MCx()) && !ui.editingTemplate && !ui.editingMenu && !liveOn && !ui.liveSummary;
+    const planOn = !!(ui.planChat && ui.tab === 'workouts' && root.FitWorkoutChat) && !ui.editingTemplate && !ui.editingMenu && !liveOn && !ui.liveSummary;
+    const chatOn = (!!(ui.menuChat && ui.tab === 'nutrition' && MCx()) && !ui.editingTemplate && !ui.editingMenu && !liveOn && !ui.liveSummary) || planOn;
     document.body.classList.toggle('is-chat', chatOn);
-    if (chatOn) afterMenuChatRender(keep);
+    if (planOn) afterPlanChatRender(keep);
+    else if (chatOn) afterMenuChatRender(keep);
     else if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } }
     document.body.classList.toggle('is-demo', Store.isDemoMode());
     document.body.classList.toggle('is-live', liveOn);
-    document.body.classList.toggle('is-builder', !!(ui.editingTemplate || ui.editingMenu || (ui.menuChat && ui.tab === 'nutrition')));
+    document.body.classList.toggle('is-builder', !!(ui.editingTemplate || ui.editingMenu || (ui.menuChat && ui.tab === 'nutrition') || planOn));
     paintSummaryPreview();
     syncMemEditing();
 
@@ -4386,6 +4692,7 @@
   function setTab(tab) {
     if (C && ['home', 'workouts', 'nutrition', 'progress', 'settings'].indexOf(tab) === -1) tab = 'home';
     ui.tab = tab;
+    if (tab !== 'workouts') ui.planChat = false;
     ui.modal = null;
     ui.exerciseName = null;
     ui.editingTemplate = null;
@@ -4850,13 +5157,8 @@
     const action = btn.dataset.action;
     const s = state();
 
-    if (action === 'ai-plan-open') {
-      if (ui.modal && ui.modal.type === 'ai-plan') return;
-      if (ui.modal) { ui.modal = { type: 'ai-plan', props: {}, gen: ui.modal.gen || (ui.modalGen || 1) }; render(); return; }
-      openModal('ai-plan');
-      return;
-    }
-    if (root.FitAI && root.FitAI.handlePlanAction(action, btn, { state: state, render: render, toast: toast, closeModal: closeModal })) return;
+    // v61: the old plan wizard is replaced by the workout-plan chat
+    if (action === 'ai-plan-open') { openPlanChat(null); return; }
     if (action === 'tab') {
       if (btn.dataset.tab === 'nutrition' && ui.homeDate) ui.nutritionDate = ui.homeDate;
       setTab(btn.dataset.tab);
@@ -5866,6 +6168,7 @@
       toast('נשמר בספרייה · לחיצה אחת להוספה');
       return;
     }
+    if (/^wc-/.test(action) && wcAction(action, btn)) return;
     // ---------- menu chat + memory card ----------
     if (action === 'mc-open' || action === 'wiz-start') {
       closeModal();
@@ -6653,6 +6956,11 @@
     document.addEventListener('keydown', function (ev) {
       const el = ev.target;
       if (!el || ev.isComposing) return;
+      if (el.id === 'wc-input' && ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        const txt = String(el.value || '').trim();
+        if (txt) { ui.wcDraft = ''; sendPlanChat(txt); }
+      }
       if (el.id === 'mc-input' && ev.key === 'Enter' && !ev.shiftKey) {
         ev.preventDefault();
         const txt = String(el.value || '').trim();
@@ -6668,17 +6976,21 @@
     document.addEventListener('focusin', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.add('mem-editing'); });
     document.addEventListener('focusout', function (ev) { if (ev.target && ev.target.id === 'mem-text') document.body.classList.remove('mem-editing'); });
     // v52: while typing to the chat, the memory card and extras fold away
-    document.addEventListener('focusin', function (ev) { if (ev.target && ev.target.id === 'mc-input') document.body.classList.add('mc-typing'); });
+    document.addEventListener('focusin', function (ev) { if (ev.target && (ev.target.id === 'mc-input' || ev.target.id === 'wc-input')) document.body.classList.add('mc-typing'); });
     document.addEventListener('focusout', function (ev) {
-      if (!ev.target || ev.target.id !== 'mc-input') return;
+      if (!ev.target || (ev.target.id !== 'mc-input' && ev.target.id !== 'wc-input')) return;
       setTimeout(function () {
         const ae = document.activeElement;
-        if (!ae || ae.id !== 'mc-input') document.body.classList.remove('mc-typing');
+        if (!ae || (ae.id !== 'mc-input' && ae.id !== 'wc-input')) document.body.classList.remove('mc-typing');
       }, 150);
     });
     if (root.FitMenuChat) {
       root.FitMenuChat.onChange(function () { if (ui.tab === 'nutrition' && !ui.memQuiet) render(); });
       if (root.FitMenuChat.onStream) root.FitMenuChat.onStream(onMenuStream);
+      if (root.FitWorkoutChat) {
+        root.FitWorkoutChat.onChange(function () { if (ui.tab === 'workouts' && ui.planChat && !ui.memQuiet) render(); });
+        root.FitWorkoutChat.onStream(onPlanStream);
+      }
     }
     document.addEventListener('input', function (ev) {
       const el = ev.target;
@@ -6702,12 +7014,9 @@
       if (el && el.dataset.exk === 'name') updateExAutocomplete(el);
       if (el && el.id === 'live-ex-name') updateLiveExSuggest(el);
       if (el && el.dataset.tex != null) onTexInput(el);
-      if (el && (el.id === 'aip-note' || el.id === 'aip-ask') && root.FitAI && root.FitAI.planState) {
-        root.FitAI.planState()[el.id === 'aip-note' ? 'note' : 'ask'] = el.value;
-        return;
-      }
       if (el && el.id === 'tpl-name' && ui.editingTemplate) ui.editingTemplate.name = el.value;
       if (el && el.dataset.meal != null) syncMeal(el);
+      if (el && el.id === 'wc-input') { ui.wcDraft = el.value; el.style.height = 'auto'; el.style.height = Math.min(96, el.scrollHeight) + 'px'; return; }
       if (el && el.id === 'mc-input') { ui.mcDraft = el.value; el.style.height = 'auto'; el.style.height = Math.min(96, el.scrollHeight) + 'px'; return; }
       if (el && el.id === 'mem-text') {
         ui.memDraft = el.value;

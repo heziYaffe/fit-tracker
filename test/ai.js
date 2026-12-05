@@ -164,8 +164,7 @@ ctx.FitUI = { toast: function (m) { toasts.push(m); } };
   assert(threw && AI.planState().result && /מכסה/.test(AI.planState().error), 'plan kept on failure');
   assert(calls[calls.length - 1].body.current && calls[calls.length - 1].body.messages.slice(-1)[0].text === 'בלי סקוואט', 'change sent with current plan');
 
-  // sheet renders
-  const html = AI.renderPlanSheet(Store.getState());
-  assert(/שמירה כתבניות/.test(html) && /המלצה/.test(html), 'sheet html');
+  // v61: the old plan sheet is gone (the workout-plan chat replaces it)
+  assert(!AI.renderPlanSheet && !AI.handlePlanAction && typeof AI.planChat === 'function', 'old plan sheet removed, planChat exported');
   console.log('ai ok');
 })().catch(function (e) { console.error(e); process.exit(1); });

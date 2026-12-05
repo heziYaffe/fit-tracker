@@ -122,17 +122,20 @@
     };
   }
 
-  function menuChat(body, hooks) {
+  function menuChat(body, hooks) { return chatTask('menuchat', body, hooks); }
+  // v61: the workout-plan chat, same stream protocol → { reply, action, suggestions, memory, days }
+  function planChat(body, hooks) { return chatTask('workchat', body, hooks); }
+  function chatTask(task, body, hooks) {
     if (!available()) return Promise.reject(aiError('off', 'הצ׳אט עם ה-AI זמין אחרי התחברות לחשבון.'));
     const canStream = hooks && hooks.onText && typeof TextDecoder !== 'undefined' && typeof ReadableStream !== 'undefined';
-    if (!canStream) return call('menuchat', body, { timeoutMs: 32000 });
+    if (!canStream) return call(task, body, { timeoutMs: 32000 });
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     let timer = null;
     // no event for 20 s (or 40 s in all) → give up; the server's own deadline is 30 s
     function arm(ms) { clearTimeout(timer); timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms); }
     const hardStop = setTimeout(function () { if (ctl) ctl.abort(); }, 40000);
     arm(20000);
-    return sync().authedFetch(fnUrl() + '/menuchat?stream=1', {
+    return sync().authedFetch(fnUrl() + '/' + task + '?stream=1', {
       method: 'POST', body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined
     }).then(function (res) {
       const type = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
@@ -281,94 +284,6 @@
     return rows.length;
   }
 
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-    });
-  }
-
-  function chips(list, cur, action) {
-    return '<div class="chips">' + list.map(function (o) {
-      return '<button type="button" class="chip' + (String(cur) === String(o[0]) ? ' active' : '') + '" data-action="' + action + '" data-val="' + esc(o[0]) + '">' + esc(o[1]) + '</button>';
-    }).join('') + '</div>';
-  }
-
-  function renderPlanSheet(state) {
-    const p = planState();
-    const C = root.FitConfig || {};
-    const E = root.FitEngine;
-    const dayName = function (n) { const d = (C.DAY_NAMES || []).find(function (x) { return x.id === Number(n); }); return d ? d.label : ''; };
-    let body = '';
-    let compose = '';
-    if (!available()) {
-      body = '<p class="hp-legend">בניית תוכנית עם AI זמינה אחרי התחברות לחשבון (הגדרות ← חשבון וסנכרון).</p>';
-    } else if (!p.result) {
-      body = '<section class="card"><h2>מה המטרה?</h2>' + chips(GOALS, p.goal, 'aip-goal') + '</section>' +
-        '<section class="card"><h2>כמה ימים בשבוע?</h2>' + chips([[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days, 'aip-days') +
-        '<h2 style="margin-top:12px">כמה זמן לאימון?</h2>' + chips([[30, '30 דק׳'], [45, '45'], [60, '60'], [75, '75'], [90, '90']], p.minutes, 'aip-min') +
-        '<h2 style="margin-top:12px">ציוד</h2>' + chips(EQUIP, p.equipment, 'aip-eq') + '</section>';
-      compose = '<div class="aip-compose"><label class="field"><span>עוד משהו? (לא חובה)</span><textarea id="aip-note" rows="2" placeholder="למשל: כאב בכתף, אוהב סקוואט, רק א׳ ג׳ ה׳">' + esc(p.note) + '</textarea></label>' +
-        (p.error ? '<p class="hp-legend">' + esc(p.error) + '</p>' : '') +
-        '<button type="button" class="btn primary wide" data-action="aip-build"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? 'בונה תוכנית… (עד דקה)' : 'בנה לי תוכנית') + '</button></div>';
-    } else {
-      body = (p.reply ? '<section class="card"><p>' + esc(p.reply) + '</p></section>' : '') +
-        p.result.days.map(function (d) {
-          return '<section class="card"><h2>' + esc(d.name) + ' <span class="kicker">· ' + esc(dayName(d.weekday)) + '</span></h2>' +
-            '<div class="list">' + d.exercises.map(function (ex) {
-              let rec = null;
-              try { rec = E.recommendNextLoad(state, ex.name, { sets: ex.sets, repsMin: ex.repsMin, repsMax: ex.repsMax }); } catch (e) { rec = null; }
-              const reps = (ex.repsMin || ex.repsMax) ? (ex.repsMin === ex.repsMax ? ex.repsMin : ex.repsMin + '–' + ex.repsMax) : 'החזקה';
-              return '<div class="list-item"><div class="title">' + esc(ex.name) + (ex.supersetWithNext ? ' <span class="kicker">· סופרסט עם הבא</span>' : '') + '</div>' +
-                '<div class="sub"><span dir="ltr">' + ex.sets + '×' + esc(reps) + '</span>' + (ex.restSec ? ' · מנוחה ' + ex.restSec + ' שנ׳' : '') +
-                (rec && rec.label ? ' · המלצה: ' + esc(rec.label) : '') + (ex.notes ? ' · ' + esc(ex.notes) : '') + '</div></div>';
-            }).join('') + '</div></section>';
-        }).join('');
-      compose = '<div class="aip-compose"><label class="field"><span>מה לשנות?</span><textarea id="aip-ask" rows="2" placeholder="למשל: בלי דדליפט, יותר כתפיים, רק 45 דקות">' + esc(p.ask || '') + '</textarea></label>' +
-        (p.error ? '<p class="hp-legend">' + esc(p.error) + '</p>' : '') +
-        '<div class="btn-row" style="grid-template-columns:1fr 1fr">' +
-        '<button type="button" class="btn" data-action="aip-ask"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? 'מעדכן…' : 'עדכן') + '</button>' +
-        '<button type="button" class="btn primary" data-action="aip-save"' + (p.busy ? ' disabled' : '') + '>שמירה כתבניות</button></div>' +
-        '<p class="hp-legend" style="text-align:center"><button type="button" class="linkish" data-action="aip-reset">להתחיל מחדש</button></p></div>';
-    }
-    return '<div class="sheet aip-sheet" role="dialog" aria-label="תוכנית אימונים עם AI"><div class="sheet-handle"></div>' +
-      '<div class="sheet-head"><h2>תוכנית אימונים עם AI</h2>' +
-      '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
-      '<div class="aip-body">' + body +
-      '<p class="hp-legend" style="text-align:center">המשקלים מגיעים ממנוע ההמלצות לפי ההיסטוריה שלך · ' + esc(usageLine()) + '</p></div>' +
-      compose + '</div>';
-  }
-
-  // Returns true when the action was handled. h = { state, render, toast, closeModal, setTab }.
-  function handlePlanAction(action, btn, h) {
-    if (action.indexOf('aip-') !== 0) return false;
-    const p = planState();
-    const note = document.getElementById('aip-note');
-    if (note) p.note = note.value;
-    const askEl = document.getElementById('aip-ask');
-    if (askEl) p.ask = askEl.value;
-    if (action === 'aip-goal') p.goal = btn.dataset.val;
-    else if (action === 'aip-days') p.days = Number(btn.dataset.val);
-    else if (action === 'aip-min') p.minutes = Number(btn.dataset.val);
-    else if (action === 'aip-eq') p.equipment = btn.dataset.val;
-    else if (action === 'aip-reset') resetPlan();
-    else if (action === 'aip-build' || action === 'aip-ask') {
-      if (p.busy) return true;
-      let text = '';
-      if (action === 'aip-ask') {
-        const ta = document.getElementById('aip-ask');
-        text = ta ? String(ta.value || '').trim() : '';
-        if (!text) { h.toast('כתוב מה לשנות'); return true; }
-        p.ask = '';
-      }
-      askPlan(h.state(), text).then(function () { h.render(); }, function () { h.render(); });
-    } else if (action === 'aip-save') {
-      const n = savePlan(h.state());
-      if (n) { h.toast('נשמרו ' + n + ' תבניות אימון'); resetPlan(); h.closeModal(); return true; }
-    }
-    h.render();
-    return true;
-  }
-
   function install() {
     const F = root.FitFood;
     if (!F) return;
@@ -379,8 +294,8 @@
   root.FitAI = {
     available: available, call: call, usageLine: usageLine, lastUsage: lastUsage, refreshUsage: refreshUsage,
     disabled: disabled, setDisabled: setDisabled,
-    foodProvider: foodProvider, menuChat: menuChat, sseParser: sseParser,
+    foodProvider: foodProvider, menuChat: menuChat, planChat: planChat, sseParser: sseParser,
     planState: planState, resetPlan: resetPlan, askPlan: askPlan, planToTemplates: planToTemplates, savePlan: savePlan,
-    knownExercises: knownExercises, renderPlanSheet: renderPlanSheet, handlePlanAction: handlePlanAction
+    knownExercises: knownExercises
   };
 })(typeof window !== 'undefined' ? window : globalThis);

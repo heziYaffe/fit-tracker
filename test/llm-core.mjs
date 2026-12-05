@@ -83,4 +83,24 @@ const ex = v.plan.days[0].exercises[0];
 assert(v.plan.days[0].weekday === 6 && v.plan.days[0].type === "custom", "day clamps");
 assert(ex.sets === 10 && ex.repsMax === 8 && ex.restSec === 90, "exercise clamps");
 assert(validateOutput("food", null) === null && validateOutput("nope", {}) === null, "junk rejected");
+// v61 workout-plan chat
+{
+  const cat = ["bench|לחיצת חזה|chest|gym/home|c|", "plank|פלאנק|core|bw/gym/home||st"];
+  const wr = buildRequest("workchat", { messages: [{ role: "user", text: "4 ימים" }], memory: "כאב בכתף", catalog: cat, recovery: 40 }, "gemini-flash-lite-latest");
+  const sch = wr.generationConfig.responseSchema;
+  assert(sch.propertyOrdering[0] === "reply" && sch.properties.days, "workchat schema, reply first");
+  assert(JSON.stringify(sch.properties.days.items.properties.exercises.items.properties.exId.enum) === '["bench","plank"]', "closed exercise enum");
+  assert(/כאב בכתף/.test(wr.contents[0].parts[0].text) && /40%/.test(wr.contents[0].parts[0].text) && wr.contents.length === 2, "memory + recovery + history");
+  assert(TASKS.workchat.models[0].indexOf("lite") >= 0, "flash-lite chain");
+  const one = buildRequest("workchat", { messages: [{ role: "user", text: "קצר" }], catalog: cat, scope: "template", current: [{ name: "A", wd: 1, ex: [] }] }, "gemini-flash-lite-latest");
+  assert(/אימון קיים אחד/.test(one.systemInstruction.parts[0].text), "scoped prompt");
+  let w = validateOutput("workchat", { reply: "ok", action: "edit", suggestions: [], memory: { add: ["x"], remove: [] },
+    days: [{ name: "A", weekday: 9, type: "zzz", exercises: [{ exId: "bench", sets: 99, repsMin: 8, repsMax: 4 }, { exId: "invented", sets: 3, repsMin: 8, repsMax: 8 }] }] }, { catalog: cat });
+  assert(w && w.days.length === 1 && w.days[0].exercises.length === 1 && w.days[0].weekday === 6 && w.days[0].type === "custom", "drops unknown ids, clamps day");
+  assert(w.days[0].exercises[0].sets === 10 && w.days[0].exercises[0].repsMax === 8, "exercise clamps");
+  assert(validateOutput("workchat", { reply: "", action: "edit", days: [] }, { catalog: cat }) === null, "edit without days rejected");
+  assert(validateOutput("workchat", { reply: "כמה ימים?", action: "ask", days: [] }, { catalog: cat }).action === "ask", "ask passes");
+  w = validateOutput("workchat", { reply: "x", action: "build", days: [{ name: "A", weekday: 1, exercises: [{ exId: "bench", sets: 3, repsMin: 8, repsMax: 8 }] }, { name: "B", weekday: 2, exercises: [{ exId: "plank", sets: 3, repsMin: 0, repsMax: 0 }] }] }, { catalog: cat, scope: "template" });
+  assert(w.action === "edit" && w.days.length === 1, "scoped: one day, never build");
+}
 console.log("llm-core ok");

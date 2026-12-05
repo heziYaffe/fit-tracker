@@ -9,7 +9,9 @@
 //   POST /menuchat { messages, memory, targets, catalog, current? } → { reply, action, suggestions, memory:{add,remove}, meals }
 //   POST /menuchat?stream=1 → text/event-stream: {t:'chunk',text} (raw JSON as Gemini writes it,
 //        `reply` first), {t:'reset'} (a fallback model starts over), then {t:'done',data,usage,...} or {t:'error',...}
-//   POST /plan   { prefs, messages, known, recovery, current? } → { reply, plan }
+//   POST /workchat { messages, memory, catalog, current?, recovery?, scope? } → { reply, action, suggestions, memory:{add,remove}, days }
+//   POST /workchat?stream=1 → same event stream as /menuchat (v61, the workout-plan chat)
+//   POST /plan   { prefs, messages, known, recovery, current? } → { reply, plan }  (pre-v61 apps)
 // Every reply carries `usage` (this call) and `month_usd`. Errors are JSON
 // { error, message } with a Hebrew message; the app then falls back to rules.
 // The model only parses language / composes structure. Nutrition numbers come
@@ -278,7 +280,8 @@ Deno.serve(async (req) => {
   if (!Deno.env.get("GEMINI_API_KEY")) return fail("not_configured", 503);
   const user = await userFromReq(req);
   if (!user) return fail("auth", 401);
-  const allowed = (Deno.env.get("LLM_ALLOWED_USERS") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  // LLM_QA_USERS: optional, test accounts only (kept apart so LLM_ALLOWED_USERS is never rewritten)
+  const allowed = ((Deno.env.get("LLM_ALLOWED_USERS") || "") + "," + (Deno.env.get("LLM_QA_USERS") || "")).split(",").map((s) => s.trim()).filter(Boolean);
   if (!allowed.includes(user.id)) return fail("forbidden", 403);
   const sb = admin();
   try {
@@ -292,7 +295,7 @@ Deno.serve(async (req) => {
     const u = await usageNow(sb, user.id);
     if (u.month_usd >= u.cap_usd) return fail("cap", 402, u);
     if (u.today_calls >= u.daily_limit) return fail("daily", 429, u);
-    if (task === "menuchat" && url.searchParams.get("stream") === "1") return streamTask(sb, user.id, task, input || {}, u);
+    if ((task === "menuchat" || task === "workchat") && url.searchParams.get("stream") === "1") return streamTask(sb, user.id, task, input || {}, u);
     const r = await runTask(sb, user.id, task, input || {});
     const monthUsd = Math.round((u.month_usd + r.usage.cost_usd) * 1e6) / 1e6;
     if (!r.ok) return fail(r.code, r.code === "quota" ? 429 : 503, { usage: r.usage, month_usd: monthUsd, cap_usd: u.cap_usd });

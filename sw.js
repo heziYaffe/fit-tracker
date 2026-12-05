@@ -24,6 +24,8 @@ const ASSETS = [
   './js/food.js',
   './js/ai.js',
   './js/menu-chat.js',
+  './js/exercise-catalog.js',
+  './js/workout-chat.js',
   './js/scan.js',
   './js/avatar-model.js',
   './js/avatar.js',
