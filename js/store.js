@@ -281,6 +281,22 @@
     return set;
   }
 
+  // v64: a target saved before profiles that differs from its default was typed
+  // by the user → mark it manual, so a profile never overwrites it silently.
+  // Default-only values stay unmarked (= auto once a profile exists).
+  function materializeTargetModes(settings) {
+    const E = root.FitEngine;
+    if (!E || !E.targetIsManual || !C.TARGET_FIELDS) return settings;
+    const modes = settings.targetMode && typeof settings.targetMode === 'object' ? Object.assign({}, settings.targetMode) : {};
+    Object.keys(C.TARGET_FIELDS).forEach(function (k) {
+      if (modes[k] === 'manual' || modes[k] === 'auto') return;
+      if (E.targetIsManual(settings, k)) modes[k] = 'manual';
+      else delete modes[k];
+    });
+    settings.targetMode = modes;
+    return settings;
+  }
+
   function normalizeExerciseList(list) {
     const E = root.FitEngine;
     const out = [];
@@ -405,6 +421,7 @@
       nutrition,
       raw.settings || {}
     );
+    materializeTargetModes(settings);
     return {
       version: 1,
       settings: settings,
@@ -540,6 +557,69 @@
   function updateSettings(patch) {
     state.settings = Object.assign({}, state.settings, patch);
     touch(state.settings);
+    commit();
+  }
+
+  // ---------- v64: body profile and auto/manual targets ----------
+  // All of it lives in settings (synced as one «body» group by bodyAt, see sync.js).
+  const BODY_KEYS = ['profile', 'targetMode', 'dailyProteinTarget', 'dailyCalorieTarget', 'dailyFatTarget', 'dailyCarbTarget', 'dailyWaterTarget', 'waterInMl', 'profileCardDismissed', 'bodyAt'];
+  function stampBody() {
+    const at = new Date().toISOString();
+    state.settings.bodyAt = at;
+    touch(state.settings);
+    return at;
+  }
+  function getProfile() {
+    const p = state.settings.profile;
+    return p && typeof p === 'object' ? Object.assign({}, p) : null;
+  }
+  // patch: sex, birthYear, heightCm, activity, goal, pace. Weight is not part of the
+  // profile: pass it to setProfileWeight (a normal weight entry for today).
+  function setProfile(patch) {
+    const cur = state.settings.profile && typeof state.settings.profile === 'object' ? state.settings.profile : {};
+    const next = Object.assign({}, cur);
+    ['sex', 'activity', 'goal', 'pace'].forEach(function (k) { if (patch && patch[k] != null) next[k] = String(patch[k]); });
+    ['birthYear', 'heightCm'].forEach(function (k) {
+      if (!patch || patch[k] == null) return;
+      next[k] = patch[k] === '' ? '' : Math.round(Number(patch[k]) || 0);
+    });
+    const at = stampBody();
+    next.updatedAt = at;
+    state.settings.profile = next;
+    state.settings.profileCardDismissed = state.settings.profileCardDismissed || '';
+    commit();
+    return getProfile();
+  }
+  function setProfileWeight(kg, date) {
+    const d = date || root.FitEngine.todayISO();
+    const latest = latestWeight();
+    const v = Number(kg);
+    if (!(v > 0)) return null;
+    if (latest && latest.date === d && Number(latest.weight) === v) return latest;
+    if (latest && Number(latest.weight) === v && !date) return latest;
+    return upsertWeight(d, v);
+  }
+  // key: calories | protein | fat | carbs | water. manual → stores the value; auto → back to the default
+  function setTarget(key, mode, value) {
+    const field = C.TARGET_FIELDS[key];
+    if (!field) return null;
+    const modes = Object.assign({}, state.settings.targetMode || {});
+    if (mode === 'manual' && Number(value) > 0) {
+      modes[key] = 'manual';
+      state.settings[field] = key === 'water' ? Math.round(Number(value)) : Number(value);
+      if (key === 'water') state.settings.waterInMl = true;
+    } else {
+      modes[key] = 'auto';
+      state.settings[field] = C.TARGET_DEFAULTS[key];
+    }
+    state.settings.targetMode = modes;
+    stampBody();
+    commit();
+    return modes[key];
+  }
+  function dismissProfileCard(on) {
+    state.settings.profileCardDismissed = on === false ? '' : new Date().toISOString();
+    stampBody();
     commit();
   }
 
@@ -795,6 +875,7 @@
     } else {
       row.weight = value;
     }
+    touch(row);
     commit();
     return row;
   }
@@ -1804,6 +1885,12 @@
     getState: getState,
     subscribe: subscribe,
     updateSettings: updateSettings,
+    getProfile: getProfile,
+    setProfile: setProfile,
+    setProfileWeight: setProfileWeight,
+    setTarget: setTarget,
+    dismissProfileCard: dismissProfileCard,
+    BODY_KEYS: BODY_KEYS,
     addWorkout: addWorkout,
     updateWorkout: updateWorkout,
     deleteWorkout: deleteWorkout,

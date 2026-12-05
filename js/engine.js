@@ -267,30 +267,185 @@
     return (state.metrics || []).filter(function (m) { return m.date === iso; });
   }
 
-  function proteinTarget(state) {
-    return Number(state.settings.dailyProteinTarget) || 150;
+  /* ---------- v64: body profile → daily targets ----------
+   Formulas (all documented in test/profile.js):
+   - BMR (Mifflin-St Jeor): 10·kg + 6.25·cm − 5·age + s, s = +5 men, −161 women,
+     −78 for «prefer not to say» (midpoint).
+   - TDEE = BMR × activity factor: sedentary 1.2 · light 1.375 · moderate 1.55 ·
+     high 1.725 · very high 1.9.
+   - Calories = TDEE × (1 + goal adjustment), rounded to 50, never below a floor
+     (1200 women / 1500 men / 1350 other). Cut: −10 / −15 / −20 % (slow / normal /
+     fast), maintain: 0, bulk: +5 / +10 / +15 %.
+   - Protein = kg × 2.2 (cut) / 1.8 (maintain) / 2.0 (bulk), rounded to 5 g, at most
+     40 % of the calories.
+   - Fat = the larger of 27 % of the calories ÷ 9 and 0.6 g per kg, rounded to 5 g.
+   - Carbs = what is left after protein (4 kcal/g) and fat (9 kcal/g), at least 50 g,
+     rounded to 5 g.
+   - Water = 33 ml per kg (+500 ml for high / very high activity), 1.5–5 L, rounded to 250 ml.
+   The weight is always the latest weight entry, so a new weigh-in moves every
+   target that is in auto mode. A target the user typed (mode «manual») is never
+   touched; fat and carbs in auto mode follow the calories actually in effect. */
+  const SEX_CONST = { m: 5, f: -161, x: -78 };
+  const CAL_FLOOR = { m: 1500, f: 1200, x: 1350 };
+  const GOAL_ADJUST = { cut: { slow: -10, normal: -15, fast: -20 }, maintain: { slow: 0, normal: 0, fast: 0 }, bulk: { slow: 5, normal: 10, fast: 15 } };
+  const PROTEIN_PER_KG = { cut: 2.2, maintain: 1.8, bulk: 2.0 };
+  const TARGET_KEYS = ['calories', 'protein', 'fat', 'carbs', 'water'];
+
+  function round5(v) { return Math.round(v / 5) * 5; }
+
+  function latestWeightKg(state) {
+    let best = null;
+    ((state && state.weights) || []).forEach(function (w) {
+      if (!w || !w.date) return;
+      if (!best || w.date >= best.date) best = w;
+    });
+    const kg = best ? Number(best.weight) || 0 : 0;
+    return kg > 0 ? kg : 0;
   }
 
-  // Daily macro targets for the menu (v48). Settings win; empty values are
-  // derived: calories from body weight ×30 (goal-adjusted), fat 27% of
-  // calories, carbs the rest after protein and fat.
-  function nutritionTargets(state) {
+  function profileAge(profile, now) {
+    const by = Number(profile && profile.birthYear);
+    if (!(by > 1900)) return 0;
+    const y = (now ? new Date(now) : new Date()).getFullYear();
+    return y - by;
+  }
+
+  function profileActivity(id) {
+    return (C.PROFILE_ACTIVITY || []).find(function (a) { return a.id === id; }) || null;
+  }
+
+  // a profile is usable when sex, age (14–90), height (120–230), activity and goal are all there
+  function profileValid(profile, now) {
+    if (!profile || typeof profile !== 'object') return false;
+    if (!SEX_CONST.hasOwnProperty(profile.sex)) return false;
+    const age = profileAge(profile, now);
+    if (!(age >= 14 && age <= 90)) return false;
+    const h = Number(profile.heightCm);
+    if (!(h >= 120 && h <= 230)) return false;
+    if (!profileActivity(profile.activity)) return false;
+    if (!GOAL_ADJUST.hasOwnProperty(profile.goal)) return false;
+    return true;
+  }
+
+  function fatFor(calories, kg) {
+    const byShare = calories * 0.27 / 9;
+    return round5(kg > 0 ? Math.max(byShare, kg * 0.6) : byShare);
+  }
+  function carbsFor(calories, protein, fat) {
+    return Math.max(50, round5((calories - protein * 4 - fat * 9) / 4));
+  }
+
+  function computeBodyTargets(profile, kg, now) {
+    if (!profileValid(profile, now) || !(kg >= 30 && kg <= 300)) return null;
+    const age = profileAge(profile, now);
+    const act = profileActivity(profile.activity);
+    const bmr = 10 * kg + 6.25 * Number(profile.heightCm) - 5 * age + SEX_CONST[profile.sex];
+    const tdee = bmr * act.factor;
+    const pace = GOAL_ADJUST[profile.goal][profile.pace] != null ? profile.pace : 'normal';
+    const adjustPct = GOAL_ADJUST[profile.goal][pace];
+    const calories = Math.max(CAL_FLOOR[profile.sex], Math.round(tdee * (1 + adjustPct / 100) / 50) * 50);
+    const perKg = PROTEIN_PER_KG[profile.goal];
+    let protein = round5(kg * perKg);
+    protein = Math.max(60, Math.min(protein, round5(calories * 0.4 / 4), 250));
+    const fat = fatFor(calories, kg);
+    const carbs = carbsFor(calories, protein, fat);
+    let water = kg * 33 + (profile.activity === 'high' || profile.activity === 'very_high' ? 500 : 0);
+    water = Math.max(1500, Math.min(5000, Math.round(water / 250) * 250));
+    return {
+      bmr: Math.round(bmr), tdee: Math.round(tdee), factor: act.factor, age: age, kg: kg,
+      adjustPct: adjustPct, pace: pace, proteinPerKg: perKg,
+      calories: calories, protein: protein, fat: fat, carbs: carbs, water: water
+    };
+  }
+
+  function bodyTargets(state, now) {
     const set = (state && state.settings) || {};
-    const protein = proteinTarget(state);
-    let calories = Number(set.dailyCalorieTarget) || 0;
-    const auto = { calories: !calories, carbs: false, fat: false };
-    if (!calories) {
-      const ws = ((state && state.weights) || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-      const kg = ws.length ? Number(ws[ws.length - 1].weight) || 0 : 0;
+    return computeBodyTargets(set.profile, latestWeightKg(state), now);
+  }
+
+  function profileComplete(state, now) { return !!bodyTargets(state, now); }
+
+  // water saved before the cup→ml migration may still be a small «cups» number
+  function waterStoredMl(set) {
+    const t = Number(set && set.dailyWaterTarget);
+    if (t > 0 && t <= 30 && !(set && set.waterInMl)) return Math.round(t * (C.WATER_CUP_ML || 250));
+    return t > 0 ? t : (C.WATER_DEFAULT_GOAL_ML || 2000);
+  }
+
+  // manual = typed by the user. Before v64 there was no mode, so a stored value
+  // that differs from the default counts as typed.
+  function targetIsManual(set, key) {
+    set = set || {};
+    const m = set.targetMode && set.targetMode[key];
+    if (m === 'manual') return key === 'water' ? waterStoredMl(set) > 0 : Number(set[C.TARGET_FIELDS[key]]) > 0;
+    if (m === 'auto') return false;
+    const v = Number(set[C.TARGET_FIELDS[key]]);
+    if (key === 'protein') return v > 0 && v !== C.TARGET_DEFAULTS.protein;
+    if (key === 'water') return waterStoredMl(set) !== C.TARGET_DEFAULTS.water;
+    return v > 0;
+  }
+
+  function proteinTarget(state) {
+    const set = (state && state.settings) || {};
+    if (targetIsManual(set, 'protein')) return Number(set.dailyProteinTarget);
+    const bt = bodyTargets(state);
+    return bt ? bt.protein : 150;
+  }
+
+  // Daily macro targets (v48, v64). Manual values win; otherwise the body
+  // profile (when complete); otherwise the old estimate: calories from body
+  // weight ×30 (goal-adjusted), fat 27 % of calories, carbs the rest.
+  function nutritionTargets(state, now) {
+    const set = (state && state.settings) || {};
+    const bt = bodyTargets(state, now);
+    const manual = {};
+    TARGET_KEYS.forEach(function (k) { manual[k] = targetIsManual(set, k); });
+    const kg = bt ? bt.kg : 0;
+    const source = {};
+    let calories;
+    if (manual.calories) calories = Number(set.dailyCalorieTarget);
+    else if (bt) calories = bt.calories;
+    else {
+      const w = latestWeightKg(state);
       const goal = set.menuPrefs && set.menuPrefs.goal;
       const mult = goal === 'cut' ? 0.85 : (goal === 'bulk' ? 1.1 : 1);
-      calories = Math.round((kg > 30 ? kg * 30 : 2200) * mult / 50) * 50;
+      calories = Math.round((w > 30 ? w * 30 : 2200) * mult / 50) * 50;
     }
-    let fat = Number(set.dailyFatTarget) || 0;
-    if (!fat) { auto.fat = true; fat = Math.round(calories * 0.27 / 9 / 5) * 5; }
-    let carbs = Number(set.dailyCarbTarget) || 0;
-    if (!carbs) { auto.carbs = true; carbs = Math.max(50, Math.round((calories - protein * 4 - fat * 9) / 4 / 5) * 5); }
-    return { protein: protein, calories: calories, carbs: carbs, fat: fat, auto: auto };
+    const protein = manual.protein ? Number(set.dailyProteinTarget) : (bt ? bt.protein : 150);
+    const fat = manual.fat ? Number(set.dailyFatTarget) : fatFor(calories, kg);
+    const carbs = manual.carbs ? Number(set.dailyCarbTarget) : carbsFor(calories, protein, fat);
+    const water = manual.water ? waterStoredMl(set) : (bt ? bt.water : waterStoredMl(set));
+    TARGET_KEYS.forEach(function (k) {
+      source[k] = manual[k] ? 'manual' : (bt ? 'profile' : (k === 'calories' && latestWeightKg(state) > 30 ? 'weight' : 'default'));
+    });
+    const auto = {};
+    TARGET_KEYS.forEach(function (k) { auto[k] = !manual[k]; });
+    return { protein: protein, calories: calories, carbs: carbs, fat: fat, water: water, auto: auto, manual: manual, source: source, hasProfile: !!bt, body: bt };
+  }
+
+  // the calorie target that is shown and counted (streaks, rings): 0 = hidden.
+  // Without a profile only a typed value counts (the old «leave empty to hide»).
+  function calorieTarget(state) {
+    const set = (state && state.settings) || {};
+    if (targetIsManual(set, 'calories')) return Number(set.dailyCalorieTarget);
+    const bt = bodyTargets(state);
+    return bt ? bt.calories : 0;
+  }
+
+  // One short line for the AI chats: goal, activity and body numbers. No name,
+  // no birth date (age in a 5-year bracket), nothing that identifies the user.
+  function profileLineForAI(state, now) {
+    const bt = bodyTargets(state, now);
+    if (!bt) return '';
+    const p = state.settings.profile;
+    const goal = (C.PROFILE_GOALS || []).find(function (g) { return g.id === p.goal; });
+    const act = profileActivity(p.activity);
+    const lo = Math.floor(bt.age / 5) * 5;
+    const sex = p.sex === 'm' ? 'גבר' : (p.sex === 'f' ? 'אישה' : '');
+    return '[נתוני פרופיל, לא להוסיף לזיכרון] ' + [
+      sex, 'גיל ' + lo + '–' + (lo + 4), 'גובה ' + Math.round(Number(p.heightCm)) + ' ס״מ', 'משקל ' + Math.round(bt.kg) + ' ק״ג',
+      'פעילות ' + (act ? act.label : ''), 'מטרה ' + (goal ? goal.label : '')
+    ].filter(Boolean).join(', ');
   }
 
   function waterVessel(state) {
@@ -308,11 +463,12 @@
   }
 
   function waterTarget(state) {
-    const t = Number(state && state.settings && state.settings.dailyWaterTarget);
-    if (t > 0 && t <= 30 && !(state.settings && state.settings.waterInMl)) {
-      return Math.round(t * (C.WATER_CUP_ML || 250));
+    const set = (state && state.settings) || {};
+    if (!targetIsManual(set, 'water')) {
+      const bt = bodyTargets(state);
+      if (bt) return bt.water;
     }
-    return t > 0 ? t : (C.WATER_DEFAULT_GOAL_ML || 2000);
+    return waterStoredMl(set);
   }
 
   function formatLiters(ml) {
@@ -2261,7 +2417,7 @@
 
 
   function hitsCalorie(state, iso) {
-    const t = Number(state && state.settings && state.settings.dailyCalorieTarget);
+    const t = calorieTarget(state);
     if (!(t > 0)) return false;
     const n = nutritionOn(state, iso);
     return !!(n && Number(n.calories) >= t);
@@ -2270,7 +2426,7 @@
   function nutritionStreak(state, kind, now) {
     const calorie = kind === 'calories';
     if (calorie) {
-      const t = Number(state && state.settings && state.settings.dailyCalorieTarget);
+      const t = calorieTarget(state);
       if (!(t > 0)) return 0;
     }
     const hit = calorie
@@ -2696,6 +2852,15 @@
     computeAchievements: computeAchievements,
     proteinTarget: proteinTarget,
     nutritionTargets: nutritionTargets,
+    calorieTarget: calorieTarget,
+    bodyTargets: bodyTargets,
+    computeBodyTargets: computeBodyTargets,
+    profileValid: profileValid,
+    profileComplete: profileComplete,
+    profileAge: profileAge,
+    profileLineForAI: profileLineForAI,
+    latestWeightKg: latestWeightKg,
+    targetIsManual: targetIsManual,
     waterTarget: waterTarget,
     waterVessel: waterVessel,
     formatLiters: formatLiters,

@@ -28,7 +28,7 @@ assert(/ql-fav/.test(ui) && /Store\.findLibrary\(r\) \? '' :/.test(ui), '⭐ ל�
 
 const sumFn = ui.slice(sumStart, start);
 assert(/nutritionOn/.test(sumFn) && /nutritionTargets/.test(sumFn), 'summary uses day totals and nutritionTargets');
-assert(/hasCal = Number\(set\.dailyCalorieTarget\) > 0/.test(sumFn), 'calories show a target only when the user set one');
+assert(/hasCal = !!\(nt\.manual\.calories \|\| nt\.hasProfile\)/.test(sumFn), 'calories show a target when typed or computed from a profile (v64)');
 assert(/שומן ≈ 27%/.test(sumFn), 'derived fat/carb targets are explained');
 
 assert(/function renderProgress[\s\S]*data-action="open-metrics"/.test(ui), 'body metrics are editable from the progress page');

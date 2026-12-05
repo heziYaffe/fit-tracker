@@ -77,6 +77,13 @@
     return t;
   }
   function memory(state) { return lines(memoryText(state)); }
+  // v64: the model also sees one profile line (goal, activity, body numbers; never a name or birth date)
+  function memoryForModel(state) {
+    const line = E() && E().profileLineForAI ? E().profileLineForAI(state) : '';
+    const mem = memoryText(state);
+    if (!line) return mem;
+    return (mem.slice(0, Math.max(0, MEM_MAX - line.length - 1)) + '\n' + line).replace(/^\n/, '');
+  }
   function applyMemoryOps(add, remove) {
     const raw = lines(memoryText());
     const ops = [];
@@ -235,7 +242,7 @@
         const hint = i === hist.length - 1 && m.role === 'user' ? namedHint(m.named) : '';
         return { role: m.role === 'user' ? 'user' : 'model', text: String(m.text).slice(0, 600 - hint.length) + hint };
       }),
-      memory: memoryText(state),
+      memory: memoryForModel(state),
       current: fresh || !rows.length ? null : compact(rows, state),
       catalog: catalog(state).map(function (x) { return [x.id, x.name, x.m, x.eq.join('/'), x.c ? 'c' : '', x.st ? 'st' : ''].join('|'); }),
       recovery: recovery(state)

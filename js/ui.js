@@ -820,7 +820,7 @@
 
     const pTarget = E.proteinTarget(s);
     const wTarget = E.waterTarget(s);
-    const cTarget = Number(s.settings.dailyCalorieTarget) || 0;
+    const cTarget = E.calorieTarget(s);
     const nut = E.nutritionOn(s, info.day);
     const protein = nut ? Number(nut.protein) || 0 : 0;
     const calories = nut ? Number(nut.calories) || 0 : 0;
@@ -946,7 +946,7 @@
       const t = E.proteinTarget ? E.proteinTarget(s) : 0;
       if (t > 0) color = ringColorFor('protein', Number(stats.current) / t, false);
     } else if (kind === 'calories') {
-      const t = Number(s && s.settings && s.settings.dailyCalorieTarget) || 0;
+      const t = E.calorieTarget ? E.calorieTarget(s) : 0;
       if (t > 0) color = ringColorFor('calories', Number(stats.current) / t, false);
     } else if (kind === 'water') {
       const t = E.waterTarget ? E.waterTarget(s) : 0;
@@ -1020,7 +1020,7 @@
     const nut = E.nutritionOn(s, infoDay);
     const pTarget = E.proteinTarget(s);
     const wTarget = E.waterTarget(s);
-    const cTarget = Number(s.settings.dailyCalorieTarget) || 0;
+    const cTarget = E.calorieTarget(s);
     const protein = nut ? Number(nut.protein) || 0 : 0;
     const calories = nut ? Number(nut.calories) || 0 : 0;
     const water = nut ? Number(nut.water) || 0 : 0;
@@ -1100,7 +1100,7 @@
     const cons = E.computeConsistency(s, E.parseISO(day));
     const pTarget = E.proteinTarget(s);
     const wTarget = E.waterTarget(s);
-    const cTarget = Number(s.settings.dailyCalorieTarget) || 0;
+    const cTarget = E.calorieTarget(s);
     const nut = E.nutritionOn(s, day);
     const protein = nut ? Number(nut.protein) || 0 : 0;
     const calories = nut ? Number(nut.calories) || 0 : 0;
@@ -1192,6 +1192,7 @@
       (root.FitAvatar && root.FitAvatar.homeHero ? root.FitAvatar.homeHero(s, hello) : hello) +
       renderDatePill(info) +
       renderMilestoneCard(s) +
+      renderProfileCard(s) +
       smartBtn +
       renderHomeDashboard(s, info, cons) +
       todayCard +
@@ -2133,12 +2134,13 @@
 
   function renderNutritionSummary(date) {
     const s = state();
-    const set = (s && s.settings) || {};
-    const nt = E.nutritionTargets ? E.nutritionTargets(s) : { protein: E.proteinTarget(s), calories: 0, carbs: 0, fat: 0, auto: {} };
+    const nt = E.nutritionTargets(s);
     const nut = E.nutritionOn(s, date) || { protein: 0, calories: 0, carbs: 0, fat: 0 };
-    const hasCal = Number(set.dailyCalorieTarget) > 0;
-    const hasFat = Number(set.dailyFatTarget) > 0;
-    const hasCarb = Number(set.dailyCarbTarget) > 0;
+    // targets are shown when typed by the user or computed from the profile (v64);
+    // without either, calories/fat/carbs are eaten-only (protein keeps its default)
+    const hasCal = !!(nt.manual.calories || nt.hasProfile);
+    const hasFat = !!(nt.manual.fat || nt.hasProfile || nt.manual.calories);
+    const hasCarb = !!(nt.manual.carbs || nt.hasProfile || nt.manual.calories);
     const eaten = function (k) { return k === 'calories' ? Math.round(Number(nut[k]) || 0) : Math.round((Number(nut[k]) || 0) * 10) / 10; };
     const row = function (key, label, unit, target, showTarget) {
       const got = eaten(key);
@@ -2150,14 +2152,20 @@
       return '<div class="nut-sum-row"><span class="nut-sum-lab">' + esc(label) + '</span>' +
         '<span class="nut-sum-val">' + val + '</span>' + bar + '</div>';
     };
-    const note = (!hasFat || !hasCarb) && hasCal
-      ? '<p class="hp-legend">יעדי השומן והפחמימות מחושבים מהקלוריות (שומן ≈ 27%) עד שתגדירו אותם בהגדרות.</p>'
-      : '';
+    const keys = ['calories', 'protein', 'fat', 'carbs'];
+    let note = '';
+    if (nt.hasProfile) {
+      const fromProfile = keys.filter(function (k) { return !nt.manual[k]; });
+      const typed = keys.filter(function (k) { return nt.manual[k]; });
+      if (fromProfile.length) note = '<p class="hp-legend">יעדים לפי הפרופיל' + (typed.length ? ' · ידני: ' + esc(typed.map(function (k) { return TGT_LABEL[k]; }).join(', ')) : '') + '.</p>';
+    } else if ((!nt.manual.fat || !nt.manual.carbs) && nt.manual.calories) {
+      note = '<p class="hp-legend">יעדי השומן והפחמימות מחושבים מהקלוריות (שומן ≈ 27%) עד שתגדירו אותם בהגדרות.</p>';
+    }
     return '<section class="card nut-sum" aria-label="סיכום היום">' +
       row('calories', 'קלוריות', 'קק״ל', nt.calories, hasCal) +
       row('protein', 'חלבון', 'גרם', nt.protein, true) +
-      row('fat', 'שומן', 'גרם', nt.fat, hasFat || hasCal) +
-      row('carbs', 'פחמימות', 'גרם', nt.carbs, hasCarb || hasCal) +
+      row('fat', 'שומן', 'גרם', nt.fat, hasFat) +
+      row('carbs', 'פחמימות', 'גרם', nt.carbs, hasCarb) +
       note + '</section>';
   }
 
@@ -2858,6 +2866,256 @@
   }
 
 
+  // ---------- v64: body profile, onboarding, auto/manual targets ----------
+  const ONBOARD_SEEN_KEY = 'hazi-fit-onboard-seen';
+  const TGT_LABEL = { calories: 'קלוריות', protein: 'חלבון', fat: 'שומן', carbs: 'פחמימות', water: 'מים' };
+  const TGT_UNIT = { calories: 'קק״ל', protein: 'גרם', fat: 'גרם', carbs: 'גרם', water: 'מ״ל' };
+  const SEX_OPTS = [{ id: 'm', label: 'גבר' }, { id: 'f', label: 'אישה' }, { id: 'x', label: 'מעדיף לא לציין' }];
+
+  function onboardSeen() { try { return localStorage.getItem(ONBOARD_SEEN_KEY) === '1'; } catch (e) { return false; } }
+  function markOnboardSeen() { try { localStorage.setItem(ONBOARD_SEEN_KEY, '1'); } catch (e) { /* ignore */ } }
+
+  // a brand-new user: nothing logged, no profile, not in demo, not signed in (a
+  // signed-in device may be about to pull its data), and the flow was not shown before
+  function isFreshUser(s) {
+    if (Store.isDemoMode() || signedInNow() || onboardSeen()) return false;
+    if (s.settings && s.settings.profile) return false;
+    return ['workouts', 'nutrition', 'foodLog', 'weights', 'metrics', 'measures', 'templates', 'programs', 'menus', 'dayMenus'].every(function (k) {
+      return !(s[k] && s[k].length);
+    });
+  }
+
+  function draftFromState(s) {
+    const p = (s.settings && s.settings.profile) || {};
+    const lw = Store.latestWeight();
+    const year = new Date().getFullYear();
+    return {
+      sex: p.sex || '',
+      age: Number(p.birthYear) > 1900 ? String(year - Number(p.birthYear)) : '',
+      heightCm: p.heightCm ? String(p.heightCm) : '',
+      weightKg: lw ? String(lw.weight) : '',
+      activity: p.activity || '',
+      goal: p.goal || '',
+      pace: p.pace || 'normal'
+    };
+  }
+  function draftProfile(d) {
+    return { sex: d.sex, birthYear: new Date().getFullYear() - (Number(d.age) || 0), heightCm: Number(d.heightCm) || 0, activity: d.activity, goal: d.goal, pace: d.pace };
+  }
+  function draftTargets(d) {
+    return E.computeBodyTargets(draftProfile(d), Number(d.weightKg) || 0);
+  }
+  // all targets as if every one were in auto mode (what a profile would compute)
+  function autoTargetsOf(s) {
+    const set = Object.assign({}, s.settings, { targetMode: { calories: 'auto', protein: 'auto', fat: 'auto', carbs: 'auto', water: 'auto' } });
+    return E.nutritionTargets({ settings: set, weights: s.weights });
+  }
+
+  function startOnboarding(mode) {
+    const s = state();
+    ui.onboard = { mode: mode, step: 1, draft: draftFromState(s), err: '', pick: null };
+    ui.tab = 'home';
+    ui.view = null;
+    render();
+    try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+  }
+  function endOnboarding() {
+    ui.onboard = null;
+    markOnboardSeen();
+    render();
+    try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+  }
+  function readOnboardInputs() {
+    const ob = ui.onboard;
+    if (!ob) return;
+    [['ob-age', 'age'], ['ob-height', 'heightCm'], ['ob-weight', 'weightKg']].forEach(function (x) {
+      const el = document.getElementById(x[0]);
+      if (el) ob.draft[x[1]] = el.value;
+    });
+  }
+  function validateStep1(d) {
+    const age = Number(d.age), h = Number(d.heightCm), w = Number(d.weightKg);
+    if (!d.sex) return 'בחרו מין (נדרש לנוסחת החישוב)';
+    if (!(age >= 14 && age <= 90)) return 'גיל בין 14 ל-90';
+    if (!(h >= 120 && h <= 230)) return 'גובה בין 120 ל-230 ס״מ';
+    if (!(w >= 30 && w <= 300)) return 'משקל בין 30 ל-300 ק״ג';
+    return '';
+  }
+
+  function segChips(key, opts, cur, action) {
+    return '<div class="chips ob-chips" role="group">' + opts.map(function (o) {
+      return '<button type="button" class="chip' + (cur === o.id ? ' active' : '') + '" aria-pressed="' + (cur === o.id) + '" data-action="' + action + '" data-key="' + key + '" data-value="' + o.id + '">' + esc(o.label) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function targetRowsHtml(t, cls) {
+    return ['calories', 'protein', 'fat', 'carbs'].map(function (k) {
+      return '<div class="ob-tgt"><span>' + TGT_LABEL[k] + '</span><strong>' + ltr(String(t[k])) + ' <span class="unit">' + TGT_UNIT[k] + '</span></strong></div>';
+    }).join('');
+  }
+
+  function renderOnboarding() {
+    const ob = ui.onboard;
+    const d = ob.draft;
+    const total = 3;
+    const dots = '<div class="ob-dots" aria-label="שלב ' + ob.step + ' מתוך ' + total + '">' +
+      [1, 2, 3].map(function (i) { return '<i class="' + (i === ob.step ? 'on' : (i < ob.step ? 'done' : '')) + '"></i>'; }).join('') + '</div>';
+    const head = '<div class="ob-head"><div class="kicker">שלב ' + ob.step + ' מתוך ' + total + '</div>' +
+      '<button type="button" class="linkish ob-skip" data-action="ob-skip">' + (ob.mode === 'new' ? 'אחר כך' : 'ביטול') + '</button></div>' + dots;
+    const err = ob.err ? '<p class="ob-err" role="alert">' + esc(ob.err) + '</p>' : '';
+    let body = '';
+    if (ob.step === 1) {
+      body = '<h1>קצת עליך</h1><p class="hp-legend">כדי לחשב כמה קלוריות וחלבון מתאימים לך. הנתונים נשמרים אצלך ואפשר לשנות בכל רגע בהגדרות.</p>' +
+        '<div class="field"><span>מין</span>' + segChips('sex', SEX_OPTS, d.sex, 'ob-set') + '</div>' +
+        '<label class="field"><span>גיל</span><input type="number" id="ob-age" min="14" max="90" step="1" inputmode="numeric" value="' + esc(d.age) + '" /></label>' +
+        '<label class="field"><span>גובה (ס״מ)</span><input type="number" id="ob-height" min="120" max="230" step="1" inputmode="numeric" value="' + esc(d.heightCm) + '" /></label>' +
+        '<label class="field"><span>משקל (ק״ג)</span><input type="number" id="ob-weight" min="30" max="300" step="0.1" inputmode="decimal" value="' + esc(d.weightKg) + '" /></label>' +
+        err + '<div class="btn-row ob-actions"><button type="button" class="btn primary" data-action="ob-next">המשך</button></div>';
+    } else if (ob.step === 2) {
+      body = '<h1>פעילות ומטרה</h1>' +
+        '<div class="field"><span>רמת פעילות</span><div class="ob-acts">' + (C.PROFILE_ACTIVITY || []).map(function (a) {
+          return '<button type="button" class="ob-act' + (d.activity === a.id ? ' active' : '') + '" aria-pressed="' + (d.activity === a.id) + '" data-action="ob-set" data-key="activity" data-value="' + a.id + '"><strong>' + esc(a.label) + '</strong><span>' + esc(a.desc) + '</span></button>';
+        }).join('') + '</div></div>' +
+        '<div class="field"><span>מטרה</span>' + segChips('goal', C.PROFILE_GOALS, d.goal, 'ob-set') + '</div>' +
+        (d.goal && d.goal !== 'maintain' ? '<div class="field"><span>קצב</span>' + segChips('pace', C.PROFILE_PACES, d.pace, 'ob-set') + '</div>' : '') +
+        err + '<div class="btn-row ob-actions"><button type="button" class="btn" data-action="ob-back">חזרה</button><button type="button" class="btn primary" data-action="ob-next">חישוב יעדים</button></div>';
+    } else {
+      const t = draftTargets(d);
+      if (!t) {
+        body = '<h1>היעדים שלך</h1><p class="ob-err">חסרים נתונים לחישוב.</p><div class="btn-row ob-actions"><button type="button" class="btn" data-action="ob-back">חזרה</button></div>';
+      } else {
+        const s = state();
+        let cmp = '';
+        if (ob.mode === 'existing') {
+          const cur = E.nutritionTargets(s);
+          if (!ob.pick) {
+            ob.pick = {};
+            ['calories', 'protein', 'fat', 'carbs', 'water'].forEach(function (k) { ob.pick[k] = !cur.manual[k]; });
+          }
+          cmp = '<div class="ob-cmp"><div class="ob-cmp-h"><span></span><span>עכשיו</span><span>חדש</span><span>לאמץ</span></div>' +
+            ['calories', 'protein', 'fat', 'carbs', 'water'].map(function (k) {
+              const hasCur = k !== 'calories' || cur.manual.calories || cur.hasProfile;
+              const fmt = function (v) { return k === 'water' ? E.formatLiters(v) + ' ל׳' : String(v); };
+              const curTxt = hasCur ? fmt(cur[k]) : '—';
+              return '<div class="ob-cmp-r"><span>' + TGT_LABEL[k] + (cur.manual[k] ? ' <em>ידני</em>' : '') + '</span><span dir="ltr">' + esc(curTxt) + '</span><strong dir="ltr">' + esc(fmt(t[k])) + '</strong>' +
+                '<label class="ob-pick"><input type="checkbox" data-action="ob-pick" data-key="' + k + '"' + (ob.pick[k] ? ' checked' : '') + ' aria-label="לאמץ ' + TGT_LABEL[k] + '" /></label></div>';
+            }).join('') +
+            '</div><p class="hp-legend">יעד שסימנתם בעבר ידנית נשאר כמו שהוא אלא אם תסמנו «לאמץ».</p>';
+        } else {
+          cmp = '<div class="ob-tgts">' + targetRowsHtml(t) + '<div class="ob-tgt"><span>מים</span><strong>' + ltr(E.formatLiters(t.water) + ' ל׳') + '</strong></div></div>';
+        }
+        const adj = t.adjustPct ? (t.adjustPct > 0 ? '+' : '−') + Math.abs(t.adjustPct) + '%' : 'ללא התאמה';
+        body = '<h1>היעדים שלך</h1>' +
+          cmp +
+          '<p class="hp-legend">חושב לפי נוסחת Mifflin-St Jeor: BMR ' + ltr(String(t.bmr)) + ' × פעילות ' + ltr(String(t.factor)) + ' = ' + ltr(String(t.tdee)) + ' קק״ל ליום, ' + esc(adj) + ' לפי המטרה. חלבון ' + ltr(String(t.proteinPerKg)) + ' ג׳ לק״ג, שומן כ-27% מהקלוריות, פחמימות — השאר. היעדים מתעדכנים לבד כשהמשקל משתנה, ואפשר לקבוע יעד ידני בהגדרות.</p>' +
+          '<div class="btn-row ob-actions"><button type="button" class="btn" data-action="ob-back">חזרה</button><button type="button" class="btn primary" data-action="ob-confirm">אישור</button></div>';
+      }
+    }
+    return '<section class="ob" aria-label="הפרופיל שלי">' + head + body + '</section>';
+  }
+
+  function obConfirm() {
+    const ob = ui.onboard;
+    if (!ob) return;
+    const d = ob.draft;
+    const t = draftTargets(d);
+    if (!t) return;
+    const before = E.nutritionTargets(state());
+    const pick = ob.mode === 'existing' && ob.pick ? ob.pick : null;
+    Store.setProfile({ sex: d.sex, birthYear: new Date().getFullYear() - Number(d.age), heightCm: Number(d.heightCm), activity: d.activity, goal: d.goal, pace: d.goal === 'maintain' ? 'normal' : d.pace });
+    Store.setProfileWeight(Number(d.weightKg));
+    ['calories', 'protein', 'fat', 'carbs', 'water'].forEach(function (k) {
+      if (!pick) { if (!before.manual[k]) Store.setTarget(k, 'auto'); return; }
+      if (pick[k]) Store.setTarget(k, 'auto');
+      else if (!before.manual[k]) {
+        // declined: keep today's number as a manual target (a hidden calorie target stays automatic)
+        const keep = before[k];
+        if (keep > 0 && !(k === 'calories' && !before.hasProfile)) Store.setTarget(k, 'manual', keep);
+        else Store.setTarget(k, 'auto');
+      }
+    });
+    Store.dismissProfileCard(true);
+    ui.onboard = null;
+    markOnboardSeen();
+    render();
+    toast('הפרופיל נשמר · היעדים עודכנו');
+  }
+
+  function renderProfileCard(s) {
+    if (Store.isDemoMode() || ui.onboard) return '';
+    if (E.profileComplete(s) || (s.settings && s.settings.profileCardDismissed)) return '';
+    return '<section class="card profile-card" aria-label="השלמת פרופיל">' +
+      '<button type="button" class="dismiss" data-action="profile-card-dismiss" aria-label="הסתרה">×</button>' +
+      '<h2>השלם פרופיל כדי לקבל יעדים מדויקים</h2>' +
+      '<p class="hp-legend">גיל, גובה, משקל ומטרה — ואחשב קלוריות, חלבון, שומן ופחמימות במקום ברירות מחדל.</p>' +
+      '<button type="button" class="btn primary wide" data-action="ob-start">השלמת פרופיל</button></section>';
+  }
+
+  // «הפרופיל שלי» in settings: every field editable at any time
+  function renderProfileSettings(s) {
+    const set = s.settings || {};
+    const p = set.profile || {};
+    const lw = Store.latestWeight();
+    const year = new Date().getFullYear();
+    const age = Number(p.birthYear) > 1900 ? year - Number(p.birthYear) : '';
+    const bt = E.bodyTargets(s);
+    const actList = C.PROFILE_ACTIVITY || [];
+    const info = bt
+      ? '<p class="hp-legend">BMR ' + ltr(String(bt.bmr)) + ' · צריכה יומית (TDEE) ' + ltr(String(bt.tdee)) + ' קק״ל · היעדים האוטומטיים מתעדכנים כשהמשקל משתנה.</p>'
+      : '<p class="hp-legend">מלאו מין, גיל, גובה, משקל, פעילות ומטרה כדי לחשב יעדים אוטומטית.</p>';
+    return '<section class="card profile-settings" id="my-profile"><h2>הפרופיל שלי</h2>' +
+      '<div class="field"><span>מין</span>' + segChips('sex', SEX_OPTS, p.sex || '', 'profile-set') + '</div>' +
+      '<div class="prof-grid">' +
+      '<label class="field"><span>גיל</span><input type="number" min="14" max="90" step="1" inputmode="numeric" data-action="profile-field" data-key="age" value="' + esc(age) + '" /></label>' +
+      '<label class="field"><span>גובה (ס״מ)</span><input type="number" min="120" max="230" step="1" inputmode="numeric" data-action="profile-field" data-key="heightCm" value="' + esc(p.heightCm || '') + '" /></label>' +
+      '<label class="field"><span>משקל (ק״ג)</span><input type="number" min="30" max="300" step="0.1" inputmode="decimal" data-action="profile-field" data-key="weightKg" value="' + esc(lw ? lw.weight : '') + '" /></label>' +
+      '</div>' +
+      '<label class="field"><span>רמת פעילות</span><select data-action="profile-field" data-key="activity">' +
+      '<option value=""' + (p.activity ? '' : ' selected') + '>בחירה</option>' +
+      actList.map(function (a) { return '<option value="' + a.id + '"' + (p.activity === a.id ? ' selected' : '') + '>' + esc(a.label + ' — ' + a.desc) + '</option>'; }).join('') +
+      '</select></label>' +
+      '<div class="field"><span>מטרה</span>' + segChips('goal', C.PROFILE_GOALS, p.goal || '', 'profile-set') + '</div>' +
+      (p.goal && p.goal !== 'maintain' ? '<div class="field"><span>קצב</span>' + segChips('pace', C.PROFILE_PACES, p.pace || 'normal', 'profile-set') + '</div>' : '') +
+      info + '</section>';
+  }
+
+  function tgtBadge(nt, key) {
+    if (nt.manual[key]) return '<span class="tgt-badge manual">ידני</span>';
+    if (nt.hasProfile) return '<span class="tgt-badge auto">אוטומטי</span>';
+    return key === 'protein' ? '<span class="tgt-badge def">ברירת מחדל</span>' : '';
+  }
+  function tgtResetLink(nt, key) {
+    return nt.manual[key] ? ' <button type="button" class="linkish tgt-reset" data-action="target-auto" data-key="' + key + '">חזרה לחישוב אוטומטי</button>' : '';
+  }
+
+  // the four macro targets: computed value + «אוטומטי» badge, or the typed value + «ידני»
+  function renderTargetRows(s) {
+    const nt = E.nutritionTargets(s);
+    const auto = autoTargetsOf(s);
+    const shown = function (k) {
+      if (nt.manual[k]) return nt[k];
+      if (k === 'protein' || nt.hasProfile) return nt[k];
+      return '';
+    };
+    const rows = [
+      ['calories', 'יעד קלוריות יומי', 'קק״ל', 50, 'calories'],
+      ['protein', 'יעד חלבון יומי', 'גרם', 5, 'protein'],
+      ['fat', 'יעד שומן יומי', 'גרם', 5, 'fat'],
+      ['carbs', 'יעד פחמימות יומי', 'גרם', 5, 'carbs']
+    ];
+    return rows.map(function (r) {
+      const k = r[0];
+      let desc;
+      if (nt.manual[k]) desc = nt.hasProfile ? 'ידני · לפי הפרופיל: ' + auto[k] : 'ידני';
+      else if (nt.hasProfile) desc = 'לפי הפרופיל';
+      else if (k === 'calories') desc = 'אופציונלי — השאירו ריק כדי להסתיר, או מלאו פרופיל לחישוב אוטומטי';
+      else if (k === 'protein') desc = 'ברירת מחדל 150 · מלאו פרופיל לחישוב לפי משקל ומטרה';
+      else desc = 'ריק = לפי הקלוריות והחלבון (' + nt[k] + ')';
+      return '<div class="setting tgt-row" data-key="' + k + '"><div class="grow"><div>' + r[1] + ' ' + tgtBadge(nt, k) + '</div><div class="desc">' + esc(r[2]) + ' · ' + esc(desc) + tgtResetLink(nt, k) + '</div></div>' +
+        '<input type="number" min="1" step="' + r[3] + '" inputmode="numeric" data-action="target-input" data-key="' + k + '" value="' + esc(shown(k)) + '" placeholder="' + (k === 'calories' ? 'אין' : nt[k]) + '" aria-label="' + esc(r[1]) + '" style="width:90px" /></div>';
+    }).join('');
+  }
+
   function renderWaterSettings(s) {
     const set = s.settings || {};
     const v = vesselOf(s);
@@ -2879,7 +3137,7 @@
       '<div class="field"><span>נפח הכלי</span><div class="chips">' + presetChips + '</div></div>' +
       '<label class="field"><span>נפח מותאם (מ״ל)</span>' +
       '<input type="number" min="50" step="50" inputmode="numeric" data-action="setting-vessel-ml" value="' + v.ml + '" /></label>' +
-      '<div class="setting"><div class="grow"><div>יעד מים יומי</div><div class="desc">מוצג בליטרים</div></div>' +
+      (function () { const nt = E.nutritionTargets(s); return '<div class="setting"><div class="grow"><div>יעד מים יומי ' + tgtBadge(nt, 'water') + '</div><div class="desc">מוצג בליטרים' + (nt.hasProfile && !nt.manual.water ? ' · לפי המשקל והפעילות' : '') + tgtResetLink(nt, 'water') + '</div></div>'; })() +
       '<div class="stepper">' +
       '<button type="button" data-action="step-water-goal" data-delta="-250" aria-label="הורדה">−</button>' +
       '<div class="num">' + ltr(E.formatLiters(goal) + ' ל׳') + '</div>' +
@@ -3000,7 +3258,7 @@
       ui.aiUsageFetched = true;
       root.FitAI.refreshUsage().then(function () { if (ui.tab === 'settings') render(); });
     }
-    return pageHead('<h1>הגדרות</h1>', '', { noGear: true }) + demoCard + themeCard + (root.FitAvatar ? root.FitAvatar.settingsCard(s) : '') + notifyCard + accountCard + whoopCard + aiCard +
+    return pageHead('<h1>הגדרות</h1>', '', { noGear: true }) + demoCard + renderProfileSettings(s) + themeCard + (root.FitAvatar ? root.FitAvatar.settingsCard(s) : '') + notifyCard + accountCard + whoopCard + aiCard +
       '<section class="card">' +
       '<label class="field"><span>שם תצוגה</span>' +
       '<input type="text" data-action="setting" data-key="displayName" value="' + esc(set.displayName || '') + '" /></label>' +
@@ -3010,17 +3268,7 @@
       '<div class="num">' + (Number(set.weeklyWorkoutTarget) || 4) + '</div>' +
       '<button type="button" data-action="step-setting" data-key="weeklyWorkoutTarget" data-delta="1" aria-label="העלאה">+</button>' +
       '</div></div>' +
-      '<div class="setting"><div class="grow"><div>יעד חלבון יומי</div><div class="desc">גרם ליום</div></div>' +
-      '<input type="number" min="1" step="5" inputmode="numeric" data-action="setting" data-key="dailyProteinTarget" value="' + (Number(set.dailyProteinTarget) || 150) + '" style="width:90px" /></div>' +
-      '<div class="setting"><div class="grow"><div>יעד קלוריות יומי</div><div class="desc">אופציונלי — השאירו ריק כדי להסתיר</div></div>' +
-      '<input type="number" min="0" step="50" inputmode="numeric" data-action="setting" data-key="dailyCalorieTarget" value="' + esc(set.dailyCalorieTarget == null ? '' : set.dailyCalorieTarget) + '" placeholder="אין" style="width:90px" /></div>' +
-      (function () {
-        const nt = E.nutritionTargets(s);
-        return '<div class="setting"><div class="grow"><div>יעד פחמימות יומי</div><div class="desc">גרם · ריק = לפי הקלוריות והחלבון (' + nt.carbs + ')</div></div>' +
-          '<input type="number" min="0" step="5" inputmode="numeric" data-action="setting" data-key="dailyCarbTarget" value="' + esc(set.dailyCarbTarget == null ? '' : set.dailyCarbTarget) + '" placeholder="' + nt.carbs + '" style="width:90px" /></div>' +
-          '<div class="setting"><div class="grow"><div>יעד שומן יומי</div><div class="desc">גרם · ריק = 27% מהקלוריות (' + nt.fat + ')</div></div>' +
-          '<input type="number" min="0" step="5" inputmode="numeric" data-action="setting" data-key="dailyFatTarget" value="' + esc(set.dailyFatTarget == null ? '' : set.dailyFatTarget) + '" placeholder="' + nt.fat + '" style="width:90px" /></div>';
-      })() +
+      renderTargetRows(s) +
       '<div class="setting"><div class="grow"><div>יעד מנוחה</div><div class="desc">צפצוף אחרי זמן זה אם לא הוגדרה מנוחה לתרגיל. הטיימר ממשיך לרוץ.</div></div>' +
       '<input type="number" min="15" step="15" inputmode="numeric" data-action="setting" data-key="restTargetSec" value="' + (Number(set.restTargetSec) || (C.REST_DEFAULT_SEC || 90)) + '" style="width:90px" /></div>' +
       '</section>' +
@@ -3368,7 +3616,7 @@
     const tot = Store.menuTotals(draft);
     const s = state();
     const pTarget = E.proteinTarget(s);
-    const cTarget = Number(s.settings.dailyCalorieTarget) || 0;
+    const cTarget = E.calorieTarget(s);
     const meals = (draft.meals || []).map(function (meal, i) {
       const mt = Store.mealTotals(meal);
       const foods = (meal.foods || []).map(function (f, fi) {
@@ -4802,7 +5050,8 @@
     if (!main) return;
     const liveOn = !!(root.FitLive && root.FitLive.getSession()) && ui.tab === 'live' && !ui.liveSummary;
     let html = demoBanner() + liveBanner();
-    if (ui.liveSummary) html += renderLiveSummary();
+    if (ui.onboard) { readOnboardInputs(); html = renderOnboarding(); }
+    else if (ui.liveSummary) html += renderLiveSummary();
     else if (liveOn) html += renderLive();
     else if (ui.editingTemplate) html += renderTemplateEditor();
     else if (ui.editingMenu) html += renderMenuEditor();
@@ -4828,7 +5077,7 @@
     else if (keep) { const el = document.getElementById(keep.id); if (el) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } }
     document.body.classList.toggle('is-demo', Store.isDemoMode());
     document.body.classList.toggle('is-live', liveOn);
-    document.body.classList.toggle('is-builder', !!(ui.editingTemplate || ui.editingMenu || (ui.menuChat && ui.tab === 'nutrition') || planOn));
+    document.body.classList.toggle('is-builder', !!(ui.onboard || ui.editingTemplate || ui.editingMenu || (ui.menuChat && ui.tab === 'nutrition') || planOn));
     paintSummaryPreview();
     syncMemEditing();
 
@@ -5309,6 +5558,50 @@
     const s = state();
     if (ui.tplMore && action !== 'tpl-more' && action !== 'tpl-more-close') ui.tplMore = null;
 
+    // v64: profile onboarding, home card, settings profile + targets
+    if (action === 'ob-start') { startOnboarding('existing'); return; }
+    if (action === 'ob-skip') { endOnboarding(); return; }
+    if (action === 'ob-set') {
+      if (!ui.onboard) return;
+      readOnboardInputs();
+      ui.onboard.draft[btn.dataset.key] = btn.dataset.value;
+      ui.onboard.err = '';
+      render();
+      return;
+    }
+    if (action === 'ob-pick') { if (ui.onboard && ui.onboard.pick) ui.onboard.pick[btn.dataset.key] = !!btn.checked; return; }
+    if (action === 'ob-back') { if (!ui.onboard) return; readOnboardInputs(); ui.onboard.step = Math.max(1, ui.onboard.step - 1); ui.onboard.err = ''; render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } return; }
+    if (action === 'ob-next') {
+      const ob = ui.onboard;
+      if (!ob) return;
+      readOnboardInputs();
+      if (ob.step === 1) {
+        ob.err = validateStep1(ob.draft);
+        if (!ob.err) ob.step = 2;
+      } else if (ob.step === 2) {
+        if (!ob.draft.activity) ob.err = 'בחרו רמת פעילות';
+        else if (!ob.draft.goal) ob.err = 'בחרו מטרה';
+        else { ob.err = ''; ob.pick = null; ob.step = 3; }
+      }
+      render();
+      try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+      return;
+    }
+    if (action === 'ob-confirm') { obConfirm(); return; }
+    if (action === 'profile-card-dismiss') { Store.dismissProfileCard(true); render(); return; }
+    if (action === 'profile-set') {
+      const patch = {};
+      patch[btn.dataset.key] = btn.dataset.value;
+      Store.setProfile(patch);
+      render();
+      return;
+    }
+    if (action === 'target-auto') {
+      Store.setTarget(btn.dataset.key, 'auto');
+      render();
+      toast('חזרה לחישוב אוטומטי');
+      return;
+    }
     // v61: the old plan wizard is replaced by the workout-plan chat
     if (action === 'ai-plan-open') { openPlanChat(null); return; }
     if (action === 'tab') {
@@ -6747,7 +7040,7 @@
     if (action === 'step-water-goal') {
       const cur = E.waterTarget(s);
       const next = Math.max(250, Math.min(8000, cur + Number(btn.dataset.delta)));
-      Store.updateSettings({ dailyWaterTarget: next, waterInMl: true });
+      Store.setTarget('water', 'manual', next);
       return;
     }
     if (action === 'shift-day') {
@@ -6919,6 +7212,31 @@
       FitNotify.patchNotifications(patch);
       return;
     }
+    if (el.dataset.action === 'profile-field') {
+      const key = el.dataset.key;
+      const num = Number(el.value);
+      if (key === 'activity') { if (el.value) Store.setProfile({ activity: el.value }); render(); return; }
+      if (key === 'age') {
+        if (num >= 14 && num <= 90) Store.setProfile({ birthYear: new Date().getFullYear() - Math.round(num) });
+        else toast('גיל בין 14 ל-90');
+      } else if (key === 'heightCm') {
+        if (num >= 120 && num <= 230) Store.setProfile({ heightCm: Math.round(num) });
+        else toast('גובה בין 120 ל-230 ס״מ');
+      } else if (key === 'weightKg') {
+        if (num >= 30 && num <= 300) Store.setProfileWeight(num);
+        else toast('משקל בין 30 ל-300 ק״ג');
+      }
+      render();
+      return;
+    }
+    if (el.dataset.action === 'target-input') {
+      const key = el.dataset.key;
+      const num = Number(el.value);
+      if (el.value === '') Store.setTarget(key, 'auto');
+      else if (Number.isFinite(num) && num > 0) Store.setTarget(key, 'manual', num);
+      render();
+      return;
+    }
     if (el.dataset.action === 'setting-vessel-ml') {
       const ml = Math.max(50, Math.round(Number(el.value) || 0));
       if (!(ml >= 50)) return;
@@ -7030,6 +7348,8 @@
     ui.nutritionDate = E.todayISO();
     loadCardioSession();
     parseHash();
+    // v64: a brand-new user starts with the short profile flow (skippable)
+    if (isFreshUser(state())) { ui.onboard = { mode: 'new', step: 1, draft: draftFromState(state()), err: '', pick: null }; markOnboardSeen(); }
     snapshotXP();
 
     if (root.FitLive) {

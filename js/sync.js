@@ -4,6 +4,7 @@
   'use strict';
 
   var COLLECTIONS = ['workouts', 'nutrition', 'weights', 'metrics', 'foods', 'templates', 'programs', 'menus', 'dayMenus', 'measures', 'foodLog'];
+  var BODY_KEYS = ['profile', 'targetMode', 'dailyProteinTarget', 'dailyCalorieTarget', 'dailyFatTarget', 'dailyCarbTarget', 'dailyWaterTarget', 'waterInMl', 'profileCardDismissed', 'bodyAt'];
   var authUser = null;
   var status = { configured: false, user: null, lastSync: null, error: null };
 
@@ -113,6 +114,16 @@
       const lt = Date.parse((local.settings && local.settings.updatedAt) || 0) || 0;
       const rt = Date.parse((remote.settings && remote.settings.updatedAt) || 0) || 0;
       next.settings = rt > lt ? Object.assign({}, local.settings, remote.settings) : Object.assign({}, remote.settings, local.settings);
+      // v64: profile + targets + their modes travel together, newest edit (bodyAt) wins as a group
+      const lb = Date.parse(local.settings.bodyAt || 0) || 0;
+      const rb = Date.parse(remote.settings.bodyAt || 0) || 0;
+      if (lb || rb) {
+        const src = rb > lb ? remote.settings : local.settings;
+        BODY_KEYS.forEach(function (k) {
+          if (Object.prototype.hasOwnProperty.call(src, k)) next.settings[k] = src[k];
+          else delete next.settings[k];
+        });
+      }
     }
     return next;
   }

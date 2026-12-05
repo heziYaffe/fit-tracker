@@ -9,7 +9,7 @@
   const CONSISTENCY_DAYS = 14;
   const INSTALL_DISMISS_KEY = 'hazi-fit-install-dismissed';
   const THEME_KEY = 'hazi-fit-theme';
-  const APP_VERSION = '63';
+  const APP_VERSION = '64';
 
   const WORKOUT_TYPES = [
     { id: 'chest', label: 'חזה' },
@@ -272,8 +272,48 @@
     notifications: Object.assign({}, DEFAULT_NOTIFICATIONS)
   };
 
+  // v64: body profile + auto/manual targets.
+  // A target is "manual" when the user typed it (settings.targetMode[key] === 'manual')
+  // or, for data saved before v64, when its stored value differs from the default.
+  const TARGET_FIELDS = {
+    calories: 'dailyCalorieTarget',
+    protein: 'dailyProteinTarget',
+    fat: 'dailyFatTarget',
+    carbs: 'dailyCarbTarget',
+    water: 'dailyWaterTarget'
+  };
+  const TARGET_DEFAULTS = {
+    calories: '',
+    protein: 150,
+    fat: '',
+    carbs: '',
+    water: WATER_DEFAULT_GOAL_ML
+  };
+  const PROFILE_ACTIVITY = [
+    { id: 'sedentary', label: 'יושבני', desc: 'עבודה מול מחשב, כמעט בלי תנועה', factor: 1.2 },
+    { id: 'light', label: 'קל', desc: 'אימון 1–3 פעמים בשבוע', factor: 1.375 },
+    { id: 'moderate', label: 'בינוני', desc: 'אימון 3–5 פעמים בשבוע', factor: 1.55 },
+    { id: 'high', label: 'גבוה', desc: 'אימון 6–7 פעמים בשבוע או עבודה פיזית', factor: 1.725 },
+    { id: 'very_high', label: 'גבוה מאוד', desc: 'אימונים כפולים או עבודה פיזית קשה', factor: 1.9 }
+  ];
+  const PROFILE_GOALS = [
+    { id: 'cut', label: 'חיטוב', desc: 'ירידה בשומן עם שמירה על שריר' },
+    { id: 'maintain', label: 'שמירה', desc: 'לשמור על המשקל' },
+    { id: 'bulk', label: 'מסה', desc: 'עלייה בשריר' }
+  ];
+  const PROFILE_PACES = [
+    { id: 'slow', label: 'איטי' },
+    { id: 'normal', label: 'רגיל' },
+    { id: 'fast', label: 'מהיר' }
+  ];
+
   const FitConfig = {
     STORAGE_KEY,
+    TARGET_FIELDS,
+    TARGET_DEFAULTS,
+    PROFILE_ACTIVITY,
+    PROFILE_GOALS,
+    PROFILE_PACES,
     DEMO_STORAGE_KEY,
     DEMO_MODE_KEY,
     CONSISTENCY_DAYS,
