@@ -177,8 +177,14 @@
   root.FitHaptic = FitHaptic;
 
   function openModal(type, props) {
-    ui.modal = { type: type, props: props || {} };
-    try { history.pushState({ modal: true, tab: ui.tab }, ''); } catch (e) { /* ignore */ }
+    const already = !!(ui.modal);
+    const gen = already && ui.modal.gen ? ui.modal.gen : (ui.modalGen = (ui.modalGen || 0) + 1);
+    ui.modal = { type: type, props: props || {}, gen: gen };
+    // one history entry per modal session so the system back closes it;
+    // do not push again if a sheet is already open (avoids a stack of back targets)
+    if (!already) {
+      try { history.pushState({ fitModal: gen, tab: ui.tab }, ''); } catch (e) { /* ignore */ }
+    }
     render();
   }
 
@@ -188,16 +194,34 @@
     ui.modal = null;
     render();
     if (typ === 'levelup' || typ === 'unlock') showNextCeleb();
+    // drop the modal flag so a later (or iOS-spurious) popstate does not re-handle this entry
+    try {
+      if (history.state && history.state.fitModal) history.replaceState({ fitModal: 0, tab: ui.tab }, '');
+    } catch (e) { /* ignore */ }
   }
 
   function bindSheetDrag(overlay) {
     const sheet = overlay && overlay.querySelector('.sheet');
     if (!sheet) return;
+    const handle = sheet.querySelector('.sheet-handle') || sheet.querySelector('.sheet-head');
     let startY = 0;
+    let startX = 0;
     let dragging = false;
+    function fromControl(el) {
+      return !!(el && el.closest && el.closest('input, textarea, select, button, a, label, [contenteditable="true"]'));
+    }
     function onStart(ev) {
+      // iOS: a downward jump of the touch coords when the keyboard opens used to
+      // dismiss the sheet, which felt like jumping back to the previous screen.
+      if (document.body.classList.contains('kb-open')) return;
+      if (fromControl(ev.target)) return;
       const tch = ev.touches ? ev.touches[0] : ev;
+      if (handle && !handle.contains(ev.target)) {
+        const r = sheet.getBoundingClientRect();
+        if (tch.clientY > r.top + 56) return;
+      }
       startY = tch.clientY;
+      startX = tch.clientX;
       dragging = true;
     }
     function onMove(ev) {
@@ -211,8 +235,9 @@
       dragging = false;
       const tch = ev.changedTouches ? ev.changedTouches[0] : ev;
       const dy = tch.clientY - startY;
+      const dx = tch.clientX - startX;
       sheet.style.transform = '';
-      if (dy > 80) closeModal();
+      if (dy > 80 && dy > Math.abs(dx) * 1.2) closeModal();
     }
     sheet.addEventListener('touchstart', onStart, { passive: true });
     sheet.addEventListener('touchmove', onMove, { passive: true });
@@ -1729,6 +1754,7 @@
     const de = document.documentElement;
     de.style.setProperty('--kb', kb + 'px');
     de.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+    de.style.setProperty('--vv-top', Math.round(vv.offsetTop) + 'px');
     document.body.classList.toggle('kb-open', kb > 80);
     const log = document.getElementById('mc-log');
     if (log) log.scrollTop = log.scrollHeight;
@@ -4283,11 +4309,14 @@
   function renderLiveSummary() {
     const sum = ui.liveSummary;
     if (!sum) return '';
+    const prLine = function (p) {
+      return esc(p.name) + ' · ' + ltr(setShort({ weight: p.weight, reps: p.reps, secs: p.secs }, { name: p.name }));
+    };
     const prs = (sum.prs || []).map(function (p) {
-      return '<li>' + esc(p.name) + ' · ' + (p.secs ? formatSecs(p.secs) : ltr(p.weight + '×' + p.reps)) + ' ' + prTags(p.types) + '</li>';
+      return '<li>' + prLine(p) + ' ' + prTags(p.types) + '</li>';
     }).join('');
     const bases = (sum.baselines || []).map(function (p) {
-      return '<li>' + esc(p.name) + ' · ' + (p.secs ? formatSecs(p.secs) : ltr(p.weight + '×' + p.reps)) + ' <span class="pr-tag dim">בסיס</span></li>';
+      return '<li>' + prLine(p) + ' <span class="pr-tag dim">בסיס</span></li>';
     }).join('');
     return '<header class="page-head"><h1>אימון הושלם 💪</h1></header>' +
       '<section class="card">' +
@@ -4814,14 +4843,19 @@
   function onClick(ev) {
     const btn = ev.target.closest('[data-action]');
     if (!btn) {
-      if (ev.target.id === 'overlay') closeModal();
+      if (ev.target.id === 'overlay' && !document.body.classList.contains('kb-open')) closeModal();
       return;
     }
     if (btn.disabled) return;
     const action = btn.dataset.action;
     const s = state();
 
-    if (action === 'ai-plan-open') { if (ui.modal) ui.modal = null; openModal('ai-plan'); return; }
+    if (action === 'ai-plan-open') {
+      if (ui.modal && ui.modal.type === 'ai-plan') return;
+      if (ui.modal) { ui.modal = { type: 'ai-plan', props: {}, gen: ui.modal.gen || (ui.modalGen || 1) }; render(); return; }
+      openModal('ai-plan');
+      return;
+    }
     if (root.FitAI && root.FitAI.handlePlanAction(action, btn, { state: state, render: render, toast: toast, closeModal: closeModal })) return;
     if (action === 'tab') {
       if (btn.dataset.tab === 'nutrition' && ui.homeDate) ui.nutritionDate = ui.homeDate;
@@ -6668,6 +6702,10 @@
       if (el && el.dataset.exk === 'name') updateExAutocomplete(el);
       if (el && el.id === 'live-ex-name') updateLiveExSuggest(el);
       if (el && el.dataset.tex != null) onTexInput(el);
+      if (el && (el.id === 'aip-note' || el.id === 'aip-ask') && root.FitAI && root.FitAI.planState) {
+        root.FitAI.planState()[el.id === 'aip-note' ? 'note' : 'ask'] = el.value;
+        return;
+      }
       if (el && el.id === 'tpl-name' && ui.editingTemplate) ui.editingTemplate.name = el.value;
       if (el && el.dataset.meal != null) syncMeal(el);
       if (el && el.id === 'mc-input') { ui.mcDraft = el.value; el.style.height = 'auto'; el.style.height = Math.min(96, el.scrollHeight) + 'px'; return; }
@@ -6716,11 +6754,13 @@
       }
     });
     window.addEventListener('hashchange', onHash);
-    window.addEventListener('popstate', function () {
-      if (ui.modal) {
-        ui.modal = null;
-        render();
-      }
+    window.addEventListener('popstate', function (ev) {
+      if (!ui.modal) return;
+      // iOS Safari sometimes fires popstate when the keyboard opens or the
+      // page zooms; ignore those if we are still on this modal's history entry.
+      if (ev.state && ev.state.fitModal && ev.state.fitModal === ui.modal.gen) return;
+      ui.modal = null;
+      render();
     });
     render();
   }

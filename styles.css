@@ -590,7 +590,16 @@ input[type="text"], input[type="number"], input[type="date"], input[type="time"]
   color: var(--text);
   min-height: 44px;
 }
-input:focus, textarea:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-dim); }
+/* iOS Safari zooms the page when a focused field's computed font-size is under 16px,
+   which hides the rest of the sheet (the plan, the menu, search results). */
+input:not([type]),
+input[type="text"], input[type="number"], input[type="date"], input[type="time"],
+input[type="search"], input[type="email"], input[type="password"], input[type="tel"],
+input[type="url"], input[type="month"], input[type="week"], input[type="datetime-local"],
+textarea, select {
+  font-size: 16px;
+}
+input:focus, textarea:focus, select:focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-dim); }
 textarea { min-height: 84px; resize: vertical; }
 input[type="date"], input[type="time"] { color-scheme: inherit; }
 
@@ -619,7 +628,7 @@ input[type="date"], input[type="time"] { color-scheme: inherit; }
   margin-bottom: 8px;
   align-items: center;
 }
-.ex-row input { padding: 9px 8px; font-size: 0.88rem; }
+.ex-row input { padding: 9px 8px; }
 .icon-btn, .head-btn {
   width: 44px;
   height: 44px;
@@ -936,6 +945,33 @@ input[type="date"], input[type="time"] { color-scheme: inherit; }
   border: 0;
 }
 
+
+/* Keep sheets (AI plan, food search, replace, workout log) above the iOS keyboard
+   and stop the field from pushing the rest of the sheet off-screen. */
+body.kb-open .overlay:not([hidden]) {
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: var(--vvh, 100dvh);
+}
+body.kb-open .sheet {
+  max-height: 100%;
+  padding-bottom: 12px;
+}
+.aip-sheet { display: flex; flex-direction: column; max-height: min(92dvh, 920px); }
+body.kb-open .aip-sheet { max-height: 100%; }
+.aip-body { flex: 1 1 auto; overflow: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
+.aip-compose {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-elev);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  z-index: 2;
+}
+.aip-compose .field { margin-bottom: 8px; }
 @media (min-width: 640px) {
   .overlay { align-items: center; }
   .sheet { border-radius: 24px; border-bottom: 1px solid var(--line); max-height: 86vh; }
@@ -1356,9 +1392,9 @@ details.live-type .chips { margin-top: 8px; }
   font-weight: 500;
 }
 .set-rest input {
-  width: 4.4rem;
+  width: 4.8rem;
   padding: 2px 6px;
-  font-size: 0.85rem;
+  font-size: 16px;
   text-align: center;
 }
 .rest-pref { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
@@ -2772,7 +2808,7 @@ body.kb-open .mc-chips { display: none; }
 .meal-swipe.st-eaten .meal-card { border-inline-start: 3px solid #2fbf71; }
 .meal-swipe .live-actions .linkish { min-height: 44px; padding-inline: 10px; }
 .rep-plan { margin: 0 0 10px; color: var(--text-muted); font-size: 0.88rem; }
-.rep-input { width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--bg-card); color: var(--text); padding: 0 14px; font: inherit; }
+.rep-input { width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--bg-card); color: var(--text); padding: 0 14px; font-size: 16px; }
 .rep-sugg { margin: 10px 0; min-height: 56px; }
 .rep-items { display: flex; flex-direction: column; gap: 8px; }
 .rep-item { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 10px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--line); }

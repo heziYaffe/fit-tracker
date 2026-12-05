@@ -186,7 +186,7 @@
   let plan = null;
 
   function newPlanState() {
-    return { goal: 'hypertrophy', days: 3, minutes: 60, equipment: 'gym', note: '', messages: [], result: null, reply: '', busy: false, error: '' };
+    return { goal: 'hypertrophy', days: 3, minutes: 60, equipment: 'gym', note: '', ask: '', messages: [], result: null, reply: '', busy: false, error: '' };
   }
   function planState() { if (!plan) plan = newPlanState(); return plan; }
   function resetPlan() { plan = newPlanState(); }
@@ -299,16 +299,17 @@
     const E = root.FitEngine;
     const dayName = function (n) { const d = (C.DAY_NAMES || []).find(function (x) { return x.id === Number(n); }); return d ? d.label : ''; };
     let body = '';
+    let compose = '';
     if (!available()) {
       body = '<p class="hp-legend">בניית תוכנית עם AI זמינה אחרי התחברות לחשבון (הגדרות ← חשבון וסנכרון).</p>';
     } else if (!p.result) {
       body = '<section class="card"><h2>מה המטרה?</h2>' + chips(GOALS, p.goal, 'aip-goal') + '</section>' +
         '<section class="card"><h2>כמה ימים בשבוע?</h2>' + chips([[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days, 'aip-days') +
         '<h2 style="margin-top:12px">כמה זמן לאימון?</h2>' + chips([[30, '30 דק׳'], [45, '45'], [60, '60'], [75, '75'], [90, '90']], p.minutes, 'aip-min') +
-        '<h2 style="margin-top:12px">ציוד</h2>' + chips(EQUIP, p.equipment, 'aip-eq') + '</section>' +
-        '<label class="field"><span>עוד משהו? (לא חובה)</span><textarea id="aip-note" rows="2" placeholder="למשל: כאב בכתף, אוהב סקוואט, רק א׳ ג׳ ה׳">' + esc(p.note) + '</textarea></label>' +
+        '<h2 style="margin-top:12px">ציוד</h2>' + chips(EQUIP, p.equipment, 'aip-eq') + '</section>';
+      compose = '<div class="aip-compose"><label class="field"><span>עוד משהו? (לא חובה)</span><textarea id="aip-note" rows="2" placeholder="למשל: כאב בכתף, אוהב סקוואט, רק א׳ ג׳ ה׳">' + esc(p.note) + '</textarea></label>' +
         (p.error ? '<p class="hp-legend">' + esc(p.error) + '</p>' : '') +
-        '<button type="button" class="btn primary wide" data-action="aip-build"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? 'בונה תוכנית… (עד דקה)' : 'בנה לי תוכנית') + '</button>';
+        '<button type="button" class="btn primary wide" data-action="aip-build"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? 'בונה תוכנית… (עד דקה)' : 'בנה לי תוכנית') + '</button></div>';
     } else {
       body = (p.reply ? '<section class="card"><p>' + esc(p.reply) + '</p></section>' : '') +
         p.result.days.map(function (d) {
@@ -321,18 +322,20 @@
                 '<div class="sub"><span dir="ltr">' + ex.sets + '×' + esc(reps) + '</span>' + (ex.restSec ? ' · מנוחה ' + ex.restSec + ' שנ׳' : '') +
                 (rec && rec.label ? ' · המלצה: ' + esc(rec.label) : '') + (ex.notes ? ' · ' + esc(ex.notes) : '') + '</div></div>';
             }).join('') + '</div></section>';
-        }).join('') +
-        '<label class="field"><span>מה לשנות?</span><textarea id="aip-ask" rows="2" placeholder="למשל: בלי דדליפט, יותר כתפיים, רק 45 דקות"></textarea></label>' +
+        }).join('');
+      compose = '<div class="aip-compose"><label class="field"><span>מה לשנות?</span><textarea id="aip-ask" rows="2" placeholder="למשל: בלי דדליפט, יותר כתפיים, רק 45 דקות">' + esc(p.ask || '') + '</textarea></label>' +
         (p.error ? '<p class="hp-legend">' + esc(p.error) + '</p>' : '') +
         '<div class="btn-row" style="grid-template-columns:1fr 1fr">' +
         '<button type="button" class="btn" data-action="aip-ask"' + (p.busy ? ' disabled' : '') + '>' + (p.busy ? 'מעדכן…' : 'עדכן') + '</button>' +
         '<button type="button" class="btn primary" data-action="aip-save"' + (p.busy ? ' disabled' : '') + '>שמירה כתבניות</button></div>' +
-        '<p class="hp-legend" style="text-align:center"><button type="button" class="linkish" data-action="aip-reset">להתחיל מחדש</button></p>';
+        '<p class="hp-legend" style="text-align:center"><button type="button" class="linkish" data-action="aip-reset">להתחיל מחדש</button></p></div>';
     }
-    return '<div class="sheet" role="dialog" aria-label="תוכנית אימונים עם AI"><div class="sheet-handle"></div>' +
+    return '<div class="sheet aip-sheet" role="dialog" aria-label="תוכנית אימונים עם AI"><div class="sheet-handle"></div>' +
       '<div class="sheet-head"><h2>תוכנית אימונים עם AI</h2>' +
-      '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' + body +
-      '<p class="hp-legend" style="text-align:center">המשקלים מגיעים ממנוע ההמלצות לפי ההיסטוריה שלך · ' + esc(usageLine()) + '</p></div>';
+      '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<div class="aip-body">' + body +
+      '<p class="hp-legend" style="text-align:center">המשקלים מגיעים ממנוע ההמלצות לפי ההיסטוריה שלך · ' + esc(usageLine()) + '</p></div>' +
+      compose + '</div>';
   }
 
   // Returns true when the action was handled. h = { state, render, toast, closeModal, setTab }.
@@ -341,6 +344,8 @@
     const p = planState();
     const note = document.getElementById('aip-note');
     if (note) p.note = note.value;
+    const askEl = document.getElementById('aip-ask');
+    if (askEl) p.ask = askEl.value;
     if (action === 'aip-goal') p.goal = btn.dataset.val;
     else if (action === 'aip-days') p.days = Number(btn.dataset.val);
     else if (action === 'aip-min') p.minutes = Number(btn.dataset.val);
@@ -353,6 +358,7 @@
         const ta = document.getElementById('aip-ask');
         text = ta ? String(ta.value || '').trim() : '';
         if (!text) { h.toast('כתוב מה לשנות'); return true; }
+        p.ask = '';
       }
       askPlan(h.state(), text).then(function () { h.render(); }, function () { h.render(); });
     } else if (action === 'aip-save') {
