@@ -71,8 +71,8 @@ assert(/menuFirst \? mealsHtml : ''/.test(ui), 'with a menu, the meals lead the 
 assert(/eaten \+ ' מתוך ' \+ total/.test(ui) && /eaten \+ ' מתוך ' \+ dayMenu\.meals\.length/.test(ui), 'meals use «N מתוך M», not 3 / 5');
 assert(!/ltr\(eaten \+ ' מתוך '/.test(ui) && !/ltr\(eaten \+ ' \/ '/.test(ui), '«מתוך» stays in the RTL flow; old «N / M» is gone');
 assert(/data-action="toggle-done-meal"/.test(ui) && /meal-done-row/.test(ui) && /mealExpanded/.test(ui), 'finished meals collapse and expand');
-assert(/class="food-add" data-action="use-food"/.test(ui) && !/btn primary food-add/.test(ui), 'library add is a quiet text button');
-assert(/display: grid/.test(css) && /\.food-actions \.linkish \{ min-height: 44px/.test(css), 'library rows are a compact grid with 44px actions');
+assert(/\+ מאכל משלי/.test(ui) && /data-action="edit-food" data-id=""/.test(ui), 'custom foods are added from «מה אכלת?»');
+assert(/ql-lib-edit/.test(css) && /min-width:\s*44px/.test(css.slice(css.indexOf('ql-lib-edit'))), 'library edit on the quick log is a 44px target');
 assert(/function workoutMoreMenu/.test(ui) && /data-action="wo-delete"/.test(ui) && /wo-sum/.test(ui), 'workout history: summary + ⋯ delete');
 assert(/למחוק את האימון\?/.test(ui), 'workout delete asks for confirmation');
 assert(/\.meal-done-main \{/.test(css) && /min-height: 44px/.test(css), 'collapsed meal row is a 44px target');

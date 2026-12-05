@@ -37,7 +37,7 @@
     cardioTimer: 0,
     cardioWake: null,
     widgetRange: 30,
-    pendingUndo: null
+    pendingUndo: null,
   };
 
   function esc(s) {
@@ -1361,6 +1361,14 @@
         esc(o.label) + (/ג׳$/.test(o.label) ? '' : ' · ' + o.g + ' ג׳') + '</button>';
     }).join('') + '</div>';
   }
+  function libEditBtn(it, name) {
+    if (!it) return '';
+    let row = null;
+    if (it.id && Store.getFood) row = Store.getFood(it.id);
+    if (!row && Store.findLibrary) row = Store.findLibrary(it);
+    if (!row) return '';
+    return '<button type="button" class="icon-btn ql-lib-edit" data-action="edit-food" data-id="' + esc(row.id) + '" aria-label="עריכת ' + esc(name || row.name) + '">✎</button>';
+  }
   function qlSuggestHtml(q, date) {
     const F = root.FitFood;
     const items = q.items || [];
@@ -1374,8 +1382,10 @@
       return '<div class="field ql-past"><span class="kicker">נבחרו בעבר · לחיצה מוסיפה ליומן</span><div class="food-chips">' +
         picks.map(function (pk) {
           const k = push(pk.kind, pk.item);
-          return '<button type="button" class="chip food-chip" data-action="ql-past-log" data-k="' + k + '" data-date="' + date + '">' +
-            esc(pk.name) + ' <span>' + Math.round(pk.item.calories || 0) + '</span></button>';
+          return '<span class="food-chip-wrap">' +
+            '<button type="button" class="chip food-chip" data-action="ql-past-log" data-k="' + k + '" data-date="' + date + '">' +
+            esc(pk.name) + ' <span>' + Math.round(pk.item.calories || 0) + '</span></button>' +
+            libEditBtn(pk.kind === 'lib' ? { id: pk.id } : pk.item, pk.name) + '</span>';
         }).join('') + '</div></div>';
     }
     if (!t) return '';
@@ -1390,7 +1400,8 @@
     let html = '';
     if (mine.length) {
       html += '<p class="ql-sec">נבחרו בעבר</p><div class="list">' + mine.map(function (pk) {
-        return row(push(pk.kind, pk.item), pk.name, (pk.item.grams ? pk.item.grams + ' ג׳ · ' : '') + macroLine(pk.item), pk.uses > 1 ? pk.uses + ' פעמים' : '');
+        return '<div class="ql-sugg-row">' + row(push(pk.kind, pk.item), pk.name, (pk.item.grams ? pk.item.grams + ' ג׳ · ' : '') + macroLine(pk.item), pk.uses > 1 ? pk.uses + ' פעמים' : '') +
+          libEditBtn(pk.kind === 'lib' ? { id: pk.id } : pk.item, pk.name) + '</div>';
       }).join('') + '</div>';
     }
     if (local.length) {
@@ -1448,6 +1459,7 @@
     const tot = F ? F.totals(ok) : { calories: 0, protein: 0, carbs: 0, fat: 0 };
     return '<section class="card quick-log">' +
       '<div class="section-title" style="margin-top:0"><h2>מה אכלת?</h2><div class="ql-head-btns">' +
+      '<button type="button" class="linkish" data-action="edit-food" data-id="">+ מאכל משלי</button>' +
       '<button type="button" class="linkish" data-action="ql-barcode">' + (q.barcode ? 'סגירה' : 'הקלדת ברקוד') + '</button>' +
       '<button type="button" class="btn tiny ql-scan" data-action="scan-open" data-target="ql">סריקת ברקוד</button></div></div>' +
       '<textarea id="ql-text" rows="2" placeholder="למשל: 2 ביצים ופרוסת לחם מלא, קוטג׳">' + esc(q.text || '') + '</textarea>' +
@@ -1483,6 +1495,7 @@
           '<div class="ql-macros">' + esc(macroLine(r)) + '</div>' +
           '<div class="ql-ctl">' + (g > 0 ? '<label class="ql-grams"><input type="number" min="1" step="5" inputmode="numeric" data-log-grams="' + esc(r.id) + '" value="' + g + '" aria-label="גרמים" /> ג׳</label>' : '') +
           // v55: no «לספרייה» for what is already there (auto-saved, scanned…)
+          libEditBtn(r, r.label || r.name) +
           (Store.findLibrary && Store.findLibrary(r) ? '' : '<button type="button" class="linkish" data-action="ql-fav" data-id="' + esc(r.id) + '">⭐ לספרייה</button>') +
           '<button type="button" class="icon-btn" data-action="ql-remove" data-id="' + esc(r.id) + '" aria-label="מחיקה">×</button></div></div>';
       }).join('') + adjHtml + '</section>';
@@ -2118,14 +2131,42 @@
       (open ? '<div class="meal-foods">' + foods + '</div>' : '') + (opts.footer || '') + '</div>';
   }
 
+  function renderNutritionSummary(date) {
+    const s = state();
+    const set = (s && s.settings) || {};
+    const nt = E.nutritionTargets ? E.nutritionTargets(s) : { protein: E.proteinTarget(s), calories: 0, carbs: 0, fat: 0, auto: {} };
+    const nut = E.nutritionOn(s, date) || { protein: 0, calories: 0, carbs: 0, fat: 0 };
+    const hasCal = Number(set.dailyCalorieTarget) > 0;
+    const hasFat = Number(set.dailyFatTarget) > 0;
+    const hasCarb = Number(set.dailyCarbTarget) > 0;
+    const eaten = function (k) { return k === 'calories' ? Math.round(Number(nut[k]) || 0) : Math.round((Number(nut[k]) || 0) * 10) / 10; };
+    const row = function (key, label, unit, target, showTarget) {
+      const got = eaten(key);
+      const tgt = Number(target) || 0;
+      const val = showTarget && tgt > 0
+        ? ltr(String(got) + ' / ' + String(tgt)) + (unit ? ' <span class="unit">' + esc(unit) + '</span>' : '')
+        : ltr(String(got)) + (unit ? ' <span class="unit">' + esc(unit) + '</span>' : '');
+      const bar = showTarget && tgt > 0 ? hpBar(Math.min(1, got / tgt), 'sm', true) : '';
+      return '<div class="nut-sum-row"><span class="nut-sum-lab">' + esc(label) + '</span>' +
+        '<span class="nut-sum-val">' + val + '</span>' + bar + '</div>';
+    };
+    const note = (!hasFat || !hasCarb) && hasCal
+      ? '<p class="hp-legend">יעדי השומן והפחמימות מחושבים מהקלוריות (שומן ≈ 27%) עד שתגדירו אותם בהגדרות.</p>'
+      : '';
+    return '<section class="card nut-sum" aria-label="סיכום היום">' +
+      row('calories', 'קלוריות', 'קק״ל', nt.calories, hasCal) +
+      row('protein', 'חלבון', 'גרם', nt.protein, true) +
+      row('fat', 'שומן', 'גרם', nt.fat, hasFat || hasCal) +
+      row('carbs', 'פחמימות', 'גרם', nt.carbs, hasCarb || hasCal) +
+      note + '</section>';
+  }
+
   function renderNutrition() {
     const s = state();
     const date = ui.nutritionDate || E.todayISO();
     ui.nutritionDate = date;
     const nut = E.nutritionOn(s, date) || { protein: 0, calories: 0, water: 0, notes: '' };
-    const pTarget = E.proteinTarget(s);
     const wTarget = E.waterTarget(s);
-    const cTarget = Number(s.settings.dailyCalorieTarget) || 0;
     const isToday = date === E.todayISO();
     const title = isToday ? 'היום' : E.formatDayLong(date);
 
@@ -2142,23 +2183,6 @@
     }
     const wLab = waterLabel(currentMl, wTarget, s);
 
-    const recent = s.nutrition.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).slice(0, 7);
-    let recentHtml = '';
-    if (recent.length) {
-      recentHtml = '<div class="section-title"><h2>ימים אחרונים</h2></div><div class="list">' +
-        recent.map(function (n) {
-          const ok = Number(n.protein) >= pTarget;
-          return '<button type="button" class="list-item" data-action="goto-nutrition" data-date="' + n.date + '">' +
-            '<div class="meta">' + esc(E.formatDay(n.date)) + (ok ? ' · יעד חלבון ✓' : '') + '</div>' +
-            '<div class="title">' + (Number(n.protein) || 0) + ' גרם חלבון' +
-            (n.calories ? ' · ' + n.calories + ' קק״ל' : '') +
-            (n.water ? ' · ' + (E.formatWaterUnits ? E.formatWaterUnits(n.water, vesselOf(s)) : (n.water + ' מ״ל')) : '') + '</div></button>';
-        }).join('') + '</div>';
-    } else {
-      recentHtml = '<div class="empty"><p>אין נתוני תזונה עדיין. הזינו חלבון, קלוריות או מים ליום הזה.</p></div>';
-    }
-
-    const metrics = E.bestMetricsByDate(s)[date];
     // v58: with a menu for the day, its meals (and their actions) lead the page
     const mealsHtml = renderTodayMeals(date);
     const menuFirst = !!Store.getDayMenu(date);
@@ -2169,38 +2193,12 @@
       '<h2>' + esc(title) + '</h2>' +
       '<button type="button" class="btn" data-action="shift-day" data-delta="1" aria-label="היום הבא" ' + (isToday ? 'disabled' : '') + '>←</button>' +
       '</div>' +
+      renderNutritionSummary(date) +
       menuFirstRunCta(date) +
       (menuFirst ? mealsHtml : '') +
       renderQuickLog(date) +
       renderFoodLogList(date) +
       (menuFirst ? '' : mealsHtml) +
-      renderFoodsLibrary(date) +
-      '<section class="card">' +
-      '<div class="metric"><div><span class="label kicker">חלבון</span><div><span class="big">' + ltr(String(Number(nut.protein) || 0)) + '</span><span class="unit"> / ' + ltr(String(pTarget)) + ' גרם</span></div></div></div>' +
-      hpBar(pTarget ? Math.min(1, (Number(nut.protein) || 0) / pTarget) : 0, 'sm', true) +
-      '<div class="adders">' +
-      '<button type="button" class="btn tiny" data-action="bump-protein" data-date="' + date + '" data-delta="-10">−10</button>' +
-      '<button type="button" class="btn tiny" data-action="bump-protein" data-date="' + date + '" data-delta="10">+10</button>' +
-      '<button type="button" class="btn tiny" data-action="bump-protein" data-date="' + date + '" data-delta="25">+25</button>' +
-      '<button type="button" class="btn tiny" data-action="bump-protein" data-date="' + date + '" data-delta="50">+50</button>' +
-      '</div>' +
-      '<label class="field"><span>עדכון ידני (גרם)</span>' +
-      '<input type="number" min="0" step="1" inputmode="numeric" data-field="protein" data-date="' + date + '" data-action="nutrition-field" value="' + (Number(nut.protein) || 0) + '" />' +
-      '</label></section>' +
-
-      '<section class="card">' +
-      '<div class="metric"><div><span class="label kicker">קלוריות</span><div><span class="big">' + ltr(String(Number(nut.calories) || 0)) + '</span>' +
-      (cTarget ? '<span class="unit"> / ' + ltr(String(cTarget)) + '</span>' : '<span class="unit"> קק״ל</span>') +
-      '</div></div></div>' +
-      '<div class="adders">' +
-      '<button type="button" class="btn tiny" data-action="bump-calories" data-date="' + date + '" data-delta="-100">−100</button>' +
-      '<button type="button" class="btn tiny" data-action="bump-calories" data-date="' + date + '" data-delta="100">+100</button>' +
-      '<button type="button" class="btn tiny" data-action="bump-calories" data-date="' + date + '" data-delta="250">+250</button>' +
-      '</div>' +
-      '<label class="field"><span>עדכון ידני</span>' +
-      '<input type="number" min="0" step="1" inputmode="numeric" data-field="calories" data-date="' + date + '" data-action="nutrition-field" value="' + (Number(nut.calories) || 0) + '" />' +
-      '</label></section>' +
-
       '<section class="card">' +
       '<div class="metric"><div class="today-ico water-ico-wrap">' + waterIcon(vessel.kind) + '</div><div><span class="label kicker">מים</span><div><span class="big">' + ltr(wLab.progress) + '</span></div>' +
       '<div class="unit">' + esc(wLab.units) + ' · ' + vessel.ml + ' מ״ל ל' + vessel.label + '</div></div></div>' +
@@ -2212,18 +2210,7 @@
       '<input type="number" min="1" step="50" inputmode="numeric" id="water-partial-ml" placeholder="למשל 100" />' +
       '<button type="button" class="btn tiny" data-action="add-water-ml" data-date="' + date + '">הוסף</button>' +
       '</div></label></div>' +
-      '</section>' +
-
-      '<section class="card"><label class="field"><span>הערות</span>' +
-      '<textarea data-field="notes" data-date="' + date + '" data-action="nutrition-field" placeholder="מה אכלתם, איך הרגשתם…">' + esc(nut.notes || '') + '</textarea>' +
-      '</label></section>' +
-
-      '<section class="card"><div class="section-title" style="margin-top:0"><h2>מדדי גוף</h2>' +
-      '<button type="button" class="linkish" data-action="open-metrics" data-date="' + date + '">עריכה</button></div>' +
-      renderMetricsPills(metrics) +
-      '<p class="hp-legend">מקור: Whoop אם מחובר, או הזנה ידנית.</p>' +
-      '</section>' +
-      recentHtml;
+      '</section>';
   }
 
   function renderMetricsPills(m) {
@@ -2248,6 +2235,7 @@
       return pageHead('<h1>התקדמות</h1>') +
         '<div class="empty card"><span class="emoji">📈</span><p>אין עדיין מספיק נתונים. התחילו לתעד אימונים, תזונה ומשקל כדי לראות כאן גרפים.</p>' +
         '<button type="button" class="btn primary" data-action="open-workout">אימון ראשון</button>' +
+        '<button type="button" class="btn wide" data-action="open-metrics" data-date="' + today + '">מדדי גוף</button>' +
         emptyDemoCta() + '</div>';
     }
 
@@ -2326,6 +2314,9 @@
     return pageHead('<h1>התקדמות</h1>') +
       '<button type="button" class="card weekly-card" data-action="open-summary"><p class="kicker">סיכום שבועי</p><h2>שיאים, נפח והמלצות</h2><p class="linkish">פתחו את הסיכום לשיתוף</p></button>' +
       '<button type="button" class="card weekly-card" data-action="open-body"><p class="kicker">גוף</p><h2>תמונות ומדידות היקפים</h2><p class="linkish">לפני/אחרי, שכבת רפאים ומעקב היקפים</p></button>' +
+      '<section class="card"><div class="section-title" style="margin-top:0"><h2>מדדי גוף</h2>' +
+      '<button type="button" class="btn tiny" data-action="open-metrics" data-date="' + today + '">עריכה</button></div>' +
+      '<p class="hp-legend">שינה, התאוששות, HRV ומשקל — מ-Whoop או בהזנה ידנית.</p></section>' +
       renderBodyMapCard(s, false) +
       renderTrends(s) +
       '<section class="card"><h2>אימונים לפי שבוע</h2>' +
@@ -4555,35 +4546,6 @@
     if (days < 30) return 'לפני ' + days + ' ימים';
     return 'לפני ' + Math.round(days / 30) + ' חודשים';
   }
-  function renderFoodsLibrary(date) {
-    const foods = Store.listFoods();
-    const q = String(ui.foodQuery || '').trim();
-    const filtered = q
-      ? foods.filter(function (f) { return String(f.name || '').indexOf(q) >= 0; })
-      : foods;
-    const rows = filtered.map(function (f) {
-      const bits = [(f.grams ? f.grams + ' ג׳ · ' : '') + Math.round(f.protein * 10) / 10 + 'ג׳ חלבון', Math.round(f.calories) + ' קק״ל'];
-      if (f.carbs !== '' && f.carbs != null) bits.push(f.carbs + ' פחמ׳');
-      if (f.fat !== '' && f.fat != null) bits.push(f.fat + ' שומן');
-      return '<div class="food-row">' +
-        '<button type="button" class="food-add" data-action="use-food" data-id="' + esc(f.id) + '" data-date="' + date + '">+ ' + esc(f.name) + '</button>' +
-        '<div class="food-meta"><span>' + esc(bits.join(' · ')) + '</span>' +
-        (f.uses ? '<span class="kicker">' + (f.uses === 1 ? 'פעם אחת' : f.uses + ' פעמים') + (f.lastUsedAt ? ' · ' + esc(lastUsedText(f.lastUsedAt)) : '') + '</span>' : '') +
-        (f.code ? '<span class="kicker">ברקוד</span>' : (f.auto ? '<span class="kicker">נשמר אוטומטית</span>' : '')) + '</div>' +
-        '<div class="food-actions">' +
-        '<button type="button" class="linkish" data-action="edit-food" data-id="' + esc(f.id) + '">עריכה</button>' +
-        '<button type="button" class="linkish" data-action="delete-food" data-id="' + esc(f.id) + '">מחיקה</button>' +
-        '</div></div>';
-    }).join('');
-    return '<section class="card"><div class="section-title" style="margin-top:0"><h2>ספריית מאכלים</h2>' +
-      '<div class="ql-head-btns"><button type="button" class="linkish" data-action="edit-food" data-id="">+ מאכל</button>' +
-      '<button type="button" class="btn tiny" data-action="scan-open" data-target="lib">סריקת מוצר</button></div></div>' +
-      '<p class="hp-legend">לחיצה מוסיפה ליומן של היום הנבחר. מה שרושמים פעמיים, ומוצרים מברקוד, נשמרים כאן לבד. מאכל עם משקל מנה זמין גם לצ׳אט התפריט.</p>' +
-      (foods.length ? '<label class="field"><span>חיפוש</span><input type="search" id="food-query" value="' + esc(ui.foodQuery || '') + '" placeholder="שם המאכל" autocomplete="off" /></label>' : '') +
-      (rows || (foods.length ? '<p class="kicker">אין מאכלים שמתאימים לחיפוש.</p>' : '<p class="kicker">הספרייה ריקה.</p>')) +
-      '</section>';
-  }
-
   function renderFoodSheet() {
     const p = ui.modal.props || {};
     const f = p.food || { name: '', protein: '', calories: '', carbs: '', fat: '' };
@@ -6738,7 +6700,6 @@
     }
     if (action === 'save-metrics') { saveMetrics(); return; }
     if (action === 'bump-protein') { bump(btn.dataset.date, 'protein', Number(btn.dataset.delta)); return; }
-    if (action === 'bump-calories') { bump(btn.dataset.date, 'calories', Number(btn.dataset.delta)); return; }
     if (action === 'bump-water') {
       const v = vesselOf(s);
       const sign = Number(btn.dataset.delta) >= 0 ? 1 : -1;
@@ -6794,11 +6755,6 @@
       if (next > E.todayISO()) return;
       ui.nutritionDate = next;
       render();
-      return;
-    }
-    if (action === 'goto-nutrition') {
-      ui.nutritionDate = btn.dataset.date;
-      setTab('nutrition');
       return;
     }
     if (action === 'step-setting') {
@@ -6989,14 +6945,6 @@
       const patch = {};
       patch[key] = key === 'restTargetSec' ? Math.max(15, Math.min(600, Math.round(num))) : num;
       Store.updateSettings(patch);
-      return;
-    }
-    if (el.dataset.action === 'nutrition-field') {
-      const field = el.dataset.field;
-      const date = el.dataset.date;
-      const patch = {};
-      patch[field] = field === 'notes' ? el.value : Number(el.value || 0);
-      Store.upsertNutrition(date, patch);
       return;
     }
     if (el.dataset.draft || el.dataset.ex != null) syncDraftFromInput(el);
@@ -7256,16 +7204,6 @@
           try { q.setSelectionRange(pos, pos); } catch (err) { /* ignore */ }
         }
         return;
-      }
-      if (el && el.id === 'food-query') {
-        ui.foodQuery = el.value;
-        const pos = el.selectionStart;
-        render();
-        const q = document.getElementById('food-query');
-        if (q) {
-          q.focus();
-          try { q.setSelectionRange(pos, pos); } catch (err) { /* ignore */ }
-        }
       }
     });
     window.addEventListener('hashchange', onHash);
