@@ -2860,3 +2860,28 @@ body.kb-open .mc-chips { display: none; }
 .wc-muscles .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wc-day > .wc-day-head:not(button) { cursor: default; }
 .wc-overlap { margin: 4px 2px 8px; }
+
+/* v62: programs (named groups of workouts) */
+.section-links { display: inline-flex; gap: 14px; align-items: center; }
+.prog-group { margin: 0 0 14px; }
+.prog-head { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.prog-toggle {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 2px;
+  background: none; border: 0; color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.prog-chev { width: 18px; text-align: center; color: var(--text-muted); font-size: 1.1rem; line-height: 1; }
+.prog-name { font-weight: 800; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prog-count {
+  min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-dim); color: var(--accent); font-size: 0.78rem; font-weight: 800;
+}
+.prog-more { flex: 0 0 auto; width: 44px; height: 44px; font-size: 1.3rem; }
+.prog-group.closed .prog-head { margin-bottom: 0; }
+.prog-empty { margin: 4px 2px 10px; }
+.tpl-move { display: inline-block; margin-top: 4px; font-size: var(--fs-sm); min-height: 32px; }
+.prog-sug { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-dim); margin-bottom: 12px; }
+.prog-sug-text { line-height: 1.55; margin-bottom: 10px; }
+.prog-sug-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.prog-sheet .list-item.danger .title { color: var(--danger, #ff6b6b); }
+.prog-sheet .list-item { width: 100%; text-align: start; min-height: 48px; }
+.prog-sheet input[type="text"], #prog-sug-name, #prog-name-input { font-size: 16px; }

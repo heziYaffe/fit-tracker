@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
 
-  var COLLECTIONS = ['workouts', 'nutrition', 'weights', 'metrics', 'foods', 'templates', 'menus', 'dayMenus', 'measures', 'foodLog'];
+  var COLLECTIONS = ['workouts', 'nutrition', 'weights', 'metrics', 'foods', 'templates', 'programs', 'menus', 'dayMenus', 'measures', 'foodLog'];
   var authUser = null;
   var status = { configured: false, user: null, lastSync: null, error: null };
 

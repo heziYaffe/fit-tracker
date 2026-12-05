@@ -1803,7 +1803,7 @@
     const W = WCx();
     if (!text) return '<div class="mc-msg model typing" id="mc-stream"><span class="spin" aria-hidden="true"></span> חושב…</div>';
     const working = action === 'build' || action === 'edit';
-    const what = W.scope() ? 'מעדכן את האימון…' : (action === 'build' ? 'בונה את התוכנית…' : 'מעדכן את התוכנית…');
+    const what = W.scopeKind() === 'template' ? 'מעדכן את האימון…' : (action === 'build' ? 'בונה את התוכנית…' : 'מעדכן את התוכנית…');
     return '<div class="mc-msg model streaming' + (working ? ' working' : '') + '" id="mc-stream"><span class="mc-stream-text">' + esc(text) + '</span>' +
       (working ? '<span class="mc-working"><span class="spin" aria-hidden="true"></span> ' + what + '</span>' : '') + '</div>';
   }
@@ -1824,7 +1824,7 @@
     const busy = W.isBusy();
     const avail = W.available();
     const open = ui.mcOpen !== false;
-    const sc = W.scope();
+    const sc = W.scopeKind() === 'template' ? W.scope() : null; // texts that talk about «the workout»
     const has = W.rows().length > 0;
     const shown = open ? msgs.slice(-40) : msgs.slice(-1);
     let log = '';
@@ -1851,10 +1851,11 @@
   }
   function renderPlanChat() {
     const W = WCx();
-    const sc = W.scope();
+    const kind = W.scopeKind();
+    const sc = kind === 'template' ? W.scope() : null;
     if (W.scopeMissing()) {
       return pageHead('<h1>עריכה עם AI</h1>', '<button type="button" class="btn mc-done" data-action="wc-close">סיום</button>', { noGear: true }) +
-        '<section class="card"><p>האימון הזה נמחק, אז אין מה לערוך.</p></section>';
+        '<section class="card"><p>' + (kind === 'program' ? 'התוכנית הזאת נמחקה, אז אין מה לערוך.' : 'האימון הזה נמחק, אז אין מה לערוך.') + '</p></section>';
     }
     const rows = W.rows();
     const msgs = W.messages();
@@ -1876,7 +1877,7 @@
           const open = ui.wcOpen && ui.wcOpen[t.id] != null ? !!ui.wcOpen[t.id] : (changed || (!Object.keys(hl).length && i === 0));
           return wcDayHtml(t, open, hl, false);
         }).join('');
-      const others = Store.listTemplates().filter(function (t) { return t.plan !== W.TAG && (t.days || []).some(function (d) { return rows.some(function (r) { return (r.days || []).indexOf(d) >= 0; }); }); });
+      const others = Store.listTemplates().filter(function (t) { return !rows.some(function (r) { return r.id === t.id; }) && (t.days || []).some(function (d) { return rows.some(function (r) { return (r.days || []).indexOf(d) >= 0; }); }); });
       if (others.length) planHtml += '<p class="hp-legend wc-overlap">יש לך עוד ' + others.length + ' תבניות שקבועות לאותם ימים (' + esc(others.map(function (t) { return t.name; }).slice(0, 3).join(', ')) + '). אפשר לערוך או למחוק אותן במסך התבניות.</p>';
     } else planHtml = '<div class="mc-empty-ph">התוכנית תופיע כאן</div>';
     const items = [];
@@ -1887,7 +1888,9 @@
     const memN = W.memory(state()).length;
     const more = items.length ? '<div class="mc-more-wrap"><button type="button" class="head-btn mc-more-btn" data-action="wc-more" aria-haspopup="true" aria-expanded="' + !!ui.mcMore + '" aria-label="עוד פעולות">⋯</button>' +
       (ui.mcMore ? '<button type="button" class="mc-more-backdrop" data-action="wc-more" aria-label="סגירה"></button><div class="mc-more-menu" role="menu">' + items.join('') + '</div>' : '') + '</div>' : '';
-    const title = sc ? '<h1>' + esc((rows[0] && rows[0].name) || 'אימון') + '</h1><p class="kicker">עריכה עם AI</p>' : '<h1>התוכנית שלי</h1>';
+    const pr = kind === 'program' ? W.scopeProgram() : null;
+    const title = sc ? '<h1>' + esc((rows[0] && rows[0].name) || 'אימון') + '</h1><p class="kicker">עריכה עם AI</p>'
+      : (pr ? '<h1>' + esc(pr.name) + '</h1><p class="kicker">עריכה עם AI</p>' : '<h1>התוכנית שלי</h1>');
     return pageHead(title,
       '<button type="button" class="head-btn mc-mem-btn' + (ui.memOpen ? ' on' : '') + '" data-action="mem-toggle" aria-expanded="' + !!ui.memOpen + '" aria-label="מה אני יודע עליך (' + memN + ')" title="מה אני יודע עליך"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       more + '<button type="button" class="btn mc-done" data-action="wc-close">סיום</button>', { noGear: true }) +
@@ -1927,11 +1930,11 @@
     W.send(text, opts);
     render();
   }
-  function openPlanChat(tplId) {
+  function openPlanChat(scopeId) {
     const W = WCx();
     if (!W || W.isBusy()) { if (W) { ui.planChat = true; ui.tab = 'workouts'; render(); } return; }
     if (ui.modal) closeModal();
-    W.setScope(tplId || null);
+    W.setScope(scopeId || null);
     ui.planChat = true;
     ui.tab = 'workouts';
     ui.editingTemplate = null;
@@ -1949,6 +1952,7 @@
     if (!W) return false;
     if (action === 'wc-open') { openPlanChat(null); return true; }
     if (action === 'wc-open-tpl') { openPlanChat(btn.dataset.id); return true; }
+    if (action === 'wc-open-prog') { openPlanChat(W.PROG + btn.dataset.id); return true; }
     if (action === 'wc-close') {
       leaveMemoryText(); if (ui.memDraft != null) saveMemoryDraft(true);
       document.body.classList.remove('mc-typing');
@@ -1972,14 +1976,14 @@
     if (action === 'wc-undo') {
       ui.mcMore = false;
       const r = W.undoChange(btn.dataset.id);
-      toast(r.ok ? 'השינוי בוטל' : 'אי אפשר לבטל: ' + (W.scope() ? 'האימון' : 'התוכנית') + ' שונה שוב אחר כך');
+      toast(r.ok ? 'השינוי בוטל' : 'אי אפשר לבטל: ' + (W.scopeKind() === 'template' ? 'האימון' : 'התוכנית') + ' שונה שוב אחר כך');
       render();
       return true;
     }
     if (action === 'wc-undo-all') {
       ui.mcMore = false;
       openModal('confirm', {
-        title: 'לבטל את כל השינויים?', message: (W.scope() ? 'האימון יחזור' : 'התוכנית תחזור') + ' למה שהיה לפני השיחה. ההודעות והזיכרון נשארים.',
+        title: 'לבטל את כל השינויים?', message: (W.scopeKind() === 'template' ? 'האימון יחזור' : 'התוכנית תחזור') + ' למה שהיה לפני השיחה. ההודעות והזיכרון נשארים.',
         okLabel: 'כן, לבטל הכל', cancelLabel: 'להשאיר', danger: true,
         onOk: function () { closeModal(); if (W.undoAll()) toast('חזר למה שהיה לפני השיחה'); }
       });
@@ -1988,7 +1992,7 @@
     if (action === 'wc-new') {
       ui.mcMore = false;
       openModal('confirm', {
-        title: 'שיחה חדשה', message: 'ההודעות הקודמות יימחקו ולא יישלחו יותר ל-AI. ' + (W.scope() ? 'האימון' : 'התוכנית') + ' והזיכרון נשארים.',
+        title: 'שיחה חדשה', message: 'ההודעות הקודמות יימחקו ולא יישלחו יותר ל-AI. ' + (W.scopeKind() === 'template' ? 'האימון' : 'התוכנית') + ' והזיכרון נשארים.',
         okLabel: 'התחל שיחה חדשה', cancelLabel: 'להשאיר',
         onOk: function () { closeModal(); ui.wcSeen = null; if (W.newConversation()) toast('התחלנו שיחה חדשה'); }
       });
@@ -3060,34 +3064,195 @@
   /* ---------- modals ---------- */
 
 
+  // ---------- v62: programs (named groups of workouts) ----------
+  const PROG_COLLAPSE_KEY = 'hazi-fit-prog-collapsed';
+  const PROG_DISMISS_KEY = 'hazi-fit-prog-dismissed';
+  function lsJson(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } }
+  function progCollapsed(id) { return !!lsJson(PROG_COLLAPSE_KEY, {})[id]; }
+  function switchModal(type, props) {
+    if (ui.modal) { ui.modal = { type: type, props: props || {}, gen: ui.modal.gen || (ui.modalGen || 1) }; render(); }
+    else openModal(type, props);
+  }
+  function tplCardHtml(tpl, grouped) {
+    const days = (tpl.days || []).map(function (d) {
+      const found = DAY_LABELS.find(function (x) { return x.id === Number(d); });
+      return found ? found.short : d;
+    }).join(' · ');
+    const n = (tpl.exercises || []).length;
+    return '<div class="card tpl-card" data-tid="' + esc(tpl.id) + '">' +
+      '<div><div class="title">' + esc(tpl.name || 'תבנית') + (tpl.plan === 'mine' && !grouped ? ' <span class="kicker">· התוכנית שלי</span>' : '') + '</div>' +
+      '<div class="meta">' + n + ' תרגילים' + (days ? ' · ' + days : '') + '</div>' +
+      '<button type="button" class="linkish tpl-move" data-action="move-tpl" data-id="' + esc(tpl.id) + '">' + (grouped ? 'העברה לתוכנית אחרת' : 'העברה לתוכנית') + '</button></div>' +
+      '<button type="button" class="btn primary tiny" data-action="start-template" data-id="' + esc(tpl.id) + '">התחל</button>' +
+      '<div class="actions">' +
+      '<button type="button" class="btn tiny" data-action="edit-template" data-id="' + esc(tpl.id) + '">עריכה</button>' +
+      (root.FitWorkoutChat ? '<button type="button" class="btn tiny wc-ai-btn" data-action="wc-open-tpl" data-id="' + esc(tpl.id) + '">✨ עריכה עם AI</button>' : '') +
+      '<button type="button" class="btn tiny" data-action="dup-template" data-id="' + esc(tpl.id) + '">שכפול</button>' +
+      '<button type="button" class="btn tiny danger" data-action="del-template" data-id="' + esc(tpl.id) + '">מחיקה</button>' +
+      '</div></div>';
+  }
+  function progGroupHtml(key, name, tpls, programId) {
+    const closed = progCollapsed(key);
+    const inner = tpls.length ? tpls.map(function (t) { return tplCardHtml(t, !!programId); }).join('')
+      : '<p class="hp-legend prog-empty">אין אימונים בתוכנית הזאת. אפשר להעביר אליה אימון («העברה לתוכנית») או לבנות אותה עם AI.</p>';
+    return '<section class="prog-group' + (closed ? ' closed' : '') + '" data-prog="' + esc(key) + '">' +
+      '<div class="prog-head">' +
+      '<button type="button" class="prog-toggle" data-action="prog-toggle" data-id="' + esc(key) + '" aria-expanded="' + !closed + '">' +
+      '<span class="prog-chev" aria-hidden="true">' + (closed ? '‹' : '⌄') + '</span><span class="prog-name">' + esc(name) + '</span><span class="prog-count">' + tpls.length + '</span></button>' +
+      (programId ? '<button type="button" class="head-btn prog-more" data-action="prog-menu" data-id="' + esc(programId) + '" aria-label="פעולות לתוכנית ' + esc(name) + '">⋯</button>' : '') +
+      '</div>' + (closed ? '' : '<div class="prog-body">' + inner + '</div>') + '</section>';
+  }
+  function progSuggestionHtml() {
+    const sg = Store.programSuggestion(lsJson(PROG_DISMISS_KEY, []));
+    if (!sg) return '';
+    const short = function (n) { n = String(n); return n.length > 16 ? n.slice(0, 15).trim() + '…' : n; };
+    const names = sg.names.slice(0, 3).map(function (n) { return '<bdi>' + esc(short(n)) + '</bdi>'; }).join(', ') + (sg.names.length > 3 ? ' ועוד ' + (sg.names.length - 3) : '');
+    return '<section class="card prog-sug" data-sug="' + esc(sg.key) + '">' +
+      (ui.progSugEdit
+        ? '<label class="field"><span>שם התוכנית</span><input type="text" id="prog-sug-name" maxlength="40" value="' + esc(ui.progSugName != null ? ui.progSugName : sg.name) + '" autocomplete="off" /></label>'
+        : '<p class="prog-sug-text">לקבץ את <b>' + names + '</b> לתוכנית ״<b><bdi>' + esc(sg.name) + '</bdi></b>״?</p>') +
+      '<div class="prog-sug-row"><button type="button" class="btn primary tiny" data-action="prog-sug-accept">קבץ</button>' +
+      '<button type="button" class="btn tiny" data-action="prog-sug-edit">' + (ui.progSugEdit ? 'ביטול שינוי שם' : 'שם אחר') + '</button>' +
+      '<button type="button" class="linkish" data-action="prog-sug-dismiss">לא עכשיו</button></div></section>';
+  }
   function renderTemplateList() {
     const list = Store.listTemplates();
+    const programs = Store.listPrograms();
     let body;
-    if (!list.length) {
+    if (!list.length && !programs.length) {
       body = '<div class="empty card">' + emptyArt('workout') + '<p>עדיין אין תבניות אימון. בנו תבנית (למשל Push A) ואז התחילו אימון חי לפי הסדר.</p>' +
         '<button type="button" class="btn primary" data-action="new-template">תבנית חדשה</button></div>';
     } else {
-      body = list.map(function (tpl) {
-        const days = (tpl.days || []).map(function (d) {
-          const found = DAY_LABELS.find(function (x) { return x.id === Number(d); });
-          return found ? found.short : d;
-        }).join(' · ');
-        const n = (tpl.exercises || []).length;
-        return '<div class="card tpl-card" data-tid="' + esc(tpl.id) + '">' +
-          '<div><div class="title">' + esc(tpl.name || 'תבנית') + (tpl.plan === 'mine' ? ' <span class="kicker">· התוכנית שלי</span>' : '') + '</div>' +
-          '<div class="meta">' + n + ' תרגילים' + (days ? ' · ' + days : '') + '</div></div>' +
-          '<button type="button" class="btn primary tiny" data-action="start-template" data-id="' + esc(tpl.id) + '">התחל</button>' +
-          '<div class="actions">' +
-          '<button type="button" class="btn tiny" data-action="edit-template" data-id="' + esc(tpl.id) + '">עריכה</button>' +
-          (root.FitWorkoutChat ? '<button type="button" class="btn tiny wc-ai-btn" data-action="wc-open-tpl" data-id="' + esc(tpl.id) + '">✨ עריכה עם AI</button>' : '') +
-          '<button type="button" class="btn tiny" data-action="dup-template" data-id="' + esc(tpl.id) + '">שכפול</button>' +
-          '<button type="button" class="btn tiny danger" data-action="del-template" data-id="' + esc(tpl.id) + '">מחיקה</button>' +
-          '</div></div>';
-      }).join('');
+      const free = Store.ungroupedTemplates();
+      body = progSuggestionHtml() + programs.map(function (p) { return progGroupHtml(p.id, p.name, Store.templatesOfProgram(p.id), p.id); }).join('');
+      if (free.length) {
+        body += programs.length ? progGroupHtml('_none', 'ללא תוכנית', free, '') : free.map(function (t) { return tplCardHtml(t, false); }).join('');
+      }
     }
     return '<div class="section-title"><h2>תבניות אימון</h2>' +
-      '<button type="button" class="linkish" data-action="new-template">+ חדשה</button></div>' +
+      '<span class="section-links"><button type="button" class="linkish" data-action="prog-new">+ תוכנית</button>' +
+      '<button type="button" class="linkish" data-action="new-template">+ חדשה</button></span></div>' +
       '<button type="button" class="btn wide" data-action="wc-open" style="margin-bottom:10px">✨ ' + (root.FitWorkoutChat && root.FitWorkoutChat.hasPlan() ? 'שינוי התוכנית בצ׳אט' : 'בונים תוכנית בצ׳אט') + '</button>' + body;
+  }
+  function renderProgMenuSheet() {
+    const p = Store.getProgram(ui.modal.props.id);
+    if (!p) return '';
+    const list = Store.listPrograms();
+    const i = list.findIndex(function (x) { return x.id === p.id; });
+    const n = Store.templatesOfProgram(p.id).length;
+    const item = function (act, label, cls) { return '<button type="button" class="list-item' + (cls ? ' ' + cls : '') + '" data-action="' + act + '" data-id="' + esc(p.id) + '"><div class="title">' + label + '</div></button>'; };
+    return '<div class="sheet prog-sheet" role="dialog" aria-label="תוכנית ' + esc(p.name) + '"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>' + esc(p.name) + ' <span class="kicker">· ' + n + ' אימונים</span></h2>' +
+      '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<div class="list">' +
+      (root.FitWorkoutChat ? item('prog-ai', '✨ עריכה עם AI לכל התוכנית') : '') +
+      item('prog-rename', 'שינוי שם') +
+      (i > 0 ? item('prog-up', 'הזזה למעלה') : '') + (i < list.length - 1 ? item('prog-down', 'הזזה למטה') : '') +
+      item('prog-del', 'מחיקת התוכנית', 'danger') + '</div>' +
+      '<p class="hp-legend">מחיקת תוכנית לא מוחקת את האימונים. הם עוברים ל«ללא תוכנית».</p></div>';
+  }
+  function renderProgNameSheet() {
+    const pr = ui.modal.props;
+    const cur = pr.id ? Store.getProgram(pr.id) : null;
+    return '<div class="sheet prog-sheet" role="dialog" aria-label="שם התוכנית"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>' + (cur ? 'שינוי שם' : 'תוכנית חדשה') + '</h2><button type="button" class="btn ghost" data-action="close">ביטול</button></div>' +
+      '<label class="field"><span>שם התוכנית</span><input type="text" id="prog-name-input" maxlength="40" value="' + esc(cur ? cur.name : '') + '" placeholder="למשל Push Pull Legs" autocomplete="off" /></label>' +
+      '<button type="button" class="btn primary wide" data-action="prog-name-save">' + (cur ? 'שמירה' : 'יצירה') + '</button></div>';
+  }
+  function renderProgMoveSheet() {
+    const t = Store.getTemplate(ui.modal.props.tplId);
+    if (!t) return '';
+    const cur = Store.templateProgram(t);
+    const row = function (pid, label, on) {
+      return '<button type="button" class="list-item' + (on ? ' on' : '') + '" data-action="prog-move-to" data-pid="' + esc(pid) + '"><div class="title">' + (on ? '✓ ' : '') + esc(label) + '</div></button>';
+    };
+    return '<div class="sheet prog-sheet" role="dialog" aria-label="העברה לתוכנית"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>העברה לתוכנית <span class="kicker">· ' + esc(t.name) + '</span></h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<div class="list">' + Store.listPrograms().map(function (p) { return row(p.id, p.name, cur && cur.id === p.id); }).join('') +
+      row('', 'ללא תוכנית', !cur) + '</div>' +
+      '<button type="button" class="btn wide" data-action="prog-move-new" style="margin-top:10px">+ תוכנית חדשה</button></div>';
+  }
+  function progAction(action, btn) {
+    const id = btn.dataset.id;
+    if (action === 'prog-toggle') {
+      const m = lsJson(PROG_COLLAPSE_KEY, {});
+      if (m[id]) delete m[id]; else m[id] = 1;
+      lsSet(PROG_COLLAPSE_KEY, m);
+      render();
+      return true;
+    }
+    if (action === 'prog-menu') { openModal('prog-menu', { id: id }); return true; }
+    if (action === 'prog-new') { openModal('prog-name', {}); return true; }
+    if (action === 'prog-rename') { switchModal('prog-name', { id: id }); return true; }
+    if (action === 'prog-up' || action === 'prog-down') { Store.moveProgram(id, action === 'prog-up' ? -1 : 1); if (Store.getProgram(id)) render(); return true; }
+    if (action === 'prog-ai') { openPlanChat(WCx().PROG + id); return true; }
+    if (action === 'prog-del') {
+      const p = Store.getProgram(id);
+      if (!p) return true;
+      const n = Store.templatesOfProgram(id).length;
+      switchModal('confirm', {
+        title: 'למחוק את התוכנית ״' + p.name + '״?',
+        message: n ? n + ' האימונים בתוכנית לא יימחקו. הם יעברו ל«ללא תוכנית».' : 'התוכנית ריקה.',
+        danger: true, okLabel: 'מחיקת התוכנית',
+        onOk: function () { Store.deleteProgram(id); closeModal(); toast('התוכנית נמחקה' + (n ? ' · האימונים נשארו' : '')); }
+      });
+      return true;
+    }
+    if (action === 'move-tpl') { openModal('prog-move', { tplId: id }); return true; }
+    if (action === 'prog-move-to') {
+      const tplId = ui.modal && ui.modal.props && ui.modal.props.tplId;
+      if (tplId) { Store.setTemplateProgram(tplId, btn.dataset.pid); const p = Store.getProgram(btn.dataset.pid); toast(p ? 'הועבר ל' + p.name : 'הועבר ל«ללא תוכנית»'); }
+      closeModal();
+      return true;
+    }
+    if (action === 'prog-move-new') { const tplId = ui.modal.props.tplId; switchModal('prog-name', { moveTpl: tplId }); return true; }
+    if (action === 'prog-name-save') {
+      const el = document.getElementById('prog-name-input');
+      const name = el ? el.value.trim() : '';
+      if (!name) { toast('יש לתת שם לתוכנית'); return true; }
+      const pr = (ui.modal && ui.modal.props) || {};
+      if (pr.id) { Store.renameProgram(pr.id, name); toast('השם עודכן'); }
+      else if (pr.draft) { if (ui.editingTemplate) { ui.editingTemplate._newProgram = name; ui.editingTemplate.programId = ''; } }
+      else {
+        const created = Store.addProgram(name);
+        if (created && pr.moveTpl) { Store.setTemplateProgram(pr.moveTpl, created.id); toast('הועבר ל' + created.name); }
+        else if (created) toast('נוצרה התוכנית ' + created.name);
+      }
+      closeModal();
+      return true;
+    }
+    // template editor: pick the program
+    if (action === 'tpl-prog') {
+      if (!ui.editingTemplate) return true;
+      collectTemplateDraft();
+      ui.editingTemplate.programId = btn.dataset.pid || '';
+      delete ui.editingTemplate._newProgram;
+      render();
+      return true;
+    }
+    if (action === 'tpl-prog-new') { collectTemplateDraft(); openModal('prog-name', { draft: true }); return true; }
+    // suggestion card
+    if (action === 'prog-sug-edit') { ui.progSugEdit = !ui.progSugEdit; ui.progSugName = null; render(); return true; }
+    if (action === 'prog-sug-dismiss') {
+      const sg = Store.programSuggestion(lsJson(PROG_DISMISS_KEY, []));
+      if (sg) { const d = lsJson(PROG_DISMISS_KEY, []); d.push(sg.key); lsSet(PROG_DISMISS_KEY, d.slice(-40)); }
+      ui.progSugEdit = false; ui.progSugName = null;
+      render();
+      return true;
+    }
+    if (action === 'prog-sug-accept') {
+      const sg = Store.programSuggestion(lsJson(PROG_DISMISS_KEY, []));
+      if (!sg) return true;
+      const el = document.getElementById('prog-sug-name');
+      const name = (ui.progSugEdit && el ? el.value.trim() : '') || sg.name;
+      const p = Store.groupTemplates(sg.ids, name);
+      ui.progSugEdit = false; ui.progSugName = null;
+      if (p) toast('נוצרה התוכנית ״' + p.name + '״ · ' + sg.ids.length + ' אימונים');
+      render();
+      return true;
+    }
+    return false;
   }
 
   function renderTemplateEditor() {
@@ -3151,6 +3316,13 @@
       '<button type="button" class="btn" data-action="close-template">ביטול</button>', { noGear: true }) +
       '<section class="card">' +
       '<label class="field"><span>שם התבנית</span><input type="text" id="tpl-name" value="' + esc(draft.name || '') + '" placeholder="למשל Push A" /></label>' +
+      '<div class="field"><span>תוכנית (אופציונלי)</span><div class="chips" id="tpl-prog-chips">' +
+      Store.listPrograms().map(function (p) {
+        return '<button type="button" class="chip' + (!draft._newProgram && draft.programId === p.id ? ' active' : '') + '" data-action="tpl-prog" data-pid="' + esc(p.id) + '">' + esc(p.name) + '</button>';
+      }).join('') +
+      '<button type="button" class="chip' + (!draft._newProgram && !Store.getProgram(draft.programId) ? ' active' : '') + '" data-action="tpl-prog" data-pid="">ללא</button>' +
+      (draft._newProgram ? '<button type="button" class="chip active" data-action="tpl-prog-new">' + esc(draft._newProgram) + ' (חדשה)</button>' : '<button type="button" class="chip" data-action="tpl-prog-new">+ תוכנית חדשה</button>') +
+      '</div></div>' +
       '<div class="field"><span>ימים (אופציונלי)</span>' + daysChips(draft.days, 'toggle-tpl-day') + '</div>' +
       '<div class="field"><span>סוג</span><div class="chips">' +
       C.WORKOUT_TYPES.map(function (tp) {
@@ -3843,7 +4015,9 @@
   }
 
   function renderStartSheet() {
-    const list = Store.listTemplates();
+    const progs = Store.listPrograms();
+    const pIdx = function (t) { const p = Store.templateProgram(t); return p ? progs.findIndex(function (x) { return x.id === p.id; }) : 999; };
+    const list = Store.listTemplates().map(function (t, i) { return { t: t, i: i }; }).sort(function (a, b) { return (pIdx(a.t) - pIdx(b.t)) || (a.i - b.i); }).map(function (x) { return x.t; });
     const today = new Date().getDay();
     const rec = list.filter(function (t) { return (t.days || []).map(Number).indexOf(today) >= 0; });
     const rows = list.map(function (tpl) {
@@ -3851,7 +4025,7 @@
       const n = (tpl.exercises || []).length;
       return '<button type="button" class="list-item' + (isRec ? ' on' : '') + '" data-action="start-template" data-id="' + esc(tpl.id) + '">' +
         '<div class="title">' + esc(tpl.name) + (isRec ? ' · היום' : '') + '</div>' +
-        '<div class="sub">' + n + ' תרגילים</div></button>';
+        '<div class="sub">' + (Store.templateProgram(tpl) ? esc(Store.templateProgram(tpl).name) + ' · ' : '') + n + ' תרגילים</div></button>';
     }).join('');
     return '<div class="sheet" role="dialog" aria-label="אימון כוח"><div class="sheet-handle"></div>' +
       '<div class="sheet-head"><h2>אימון כוח</h2>' +
@@ -4004,6 +4178,9 @@
     } else if (type === 'weight') overlay.innerHTML = renderWeightSheet();
     else if (type === 'metrics') overlay.innerHTML = renderMetricsSheet();
     else if (type === 'confirm') overlay.innerHTML = renderConfirm();
+    else if (type === 'prog-menu') overlay.innerHTML = renderProgMenuSheet();
+    else if (type === 'prog-name') overlay.innerHTML = renderProgNameSheet();
+    else if (type === 'prog-move') overlay.innerHTML = renderProgMoveSheet();
     else if (type === 'add-product') overlay.innerHTML = renderProductSheet();
     else if (type === 'scan') { renderScanOverlay(overlay); return; }
     else if (type === 'badge') overlay.innerHTML = renderBadgeDialog();
@@ -5705,6 +5882,11 @@
       ui.editingTemplate.exercises = (ui.editingTemplate.exercises || []).filter(function (ex) { return ex && String(ex.name || '').trim(); })
         .map(function (ex) { ex.name = String(ex.name).trim(); delete ex._quickError; return ex; });
       if (!ui.editingTemplate.exercises.length) { toast('הוסיפו לפחות תרגיל אחד'); render(); return; }
+      if (ui.editingTemplate._newProgram) {
+        const np = Store.addProgram(ui.editingTemplate._newProgram);
+        if (np) ui.editingTemplate.programId = np.id;
+        delete ui.editingTemplate._newProgram;
+      }
       const isNew = !ui.editingTemplate.id || String(ui.editingTemplate.id).indexOf('tmp_') === 0;
       if (isNew) Store.addTemplate(Object.assign({}, ui.editingTemplate, { id: undefined }));
       else Store.updateTemplate(ui.editingTemplate.id, ui.editingTemplate);
@@ -6169,6 +6351,7 @@
       return;
     }
     if (/^wc-/.test(action) && wcAction(action, btn)) return;
+    if (/^(prog-|tpl-prog|move-tpl)/.test(action) && progAction(action, btn)) return;
     // ---------- menu chat + memory card ----------
     if (action === 'mc-open' || action === 'wiz-start') {
       closeModal();
@@ -6960,6 +7143,10 @@
         ev.preventDefault();
         const txt = String(el.value || '').trim();
         if (txt) { ui.wcDraft = ''; sendPlanChat(txt); }
+      }
+      if ((el.id === 'prog-name-input' || el.id === 'prog-sug-name') && ev.key === 'Enter') {
+        ev.preventDefault();
+        progAction(el.id === 'prog-name-input' ? 'prog-name-save' : 'prog-sug-accept', el);
       }
       if (el.id === 'mc-input' && ev.key === 'Enter' && !ev.shiftKey) {
         ev.preventDefault();

@@ -97,11 +97,22 @@
       days: Array.isArray(t.days) ? t.days.map(Number) : [],
       type: t.type || '',
       plan: t.plan || '',
+      programId: t.programId || '',
       exercises: (t.exercises || []).map(normalizeTex)
     };
     // v61: keep the edit time so cloud sync knows which copy is newer (before, every
     // sync took the server copy and an edit made on this device came back undone)
     if (t.updatedAt) out.updatedAt = t.updatedAt;
+    return out;
+  }
+
+  // v62: a named group of workouts («Push Pull Legs», «FBW»). Deleted ones stay as
+  // tombstones (deletedAt) until sync has told the other devices.
+  function normalizeProgram(p) {
+    p = p || {};
+    const out = { id: p.id || uid(), name: String(p.name || '').trim().slice(0, 40), order: Number.isFinite(Number(p.order)) ? Number(p.order) : 0 };
+    if (p.updatedAt) out.updatedAt = p.updatedAt;
+    if (p.deletedAt) out.deletedAt = p.deletedAt;
     return out;
   }
 
@@ -182,6 +193,7 @@
       metrics: [],
       foods: starterFoods(),
       templates: [],
+      programs: [],
       menus: [],
       dayMenus: [],
       measures: [],
@@ -402,6 +414,7 @@
       metrics: Array.isArray(raw.metrics) ? raw.metrics : [],
       foods: foods,
       templates: Array.isArray(raw.templates) ? raw.templates.map(normalizeTemplate) : [],
+      programs: Array.isArray(raw.programs) ? raw.programs.filter(function (p) { return p && p.id; }).map(normalizeProgram) : [],
       menus: Array.isArray(raw.menus) ? raw.menus.map(normalizeMenu) : [],
       // v55: day menus get a stable id (one per date) so cloud sync keeps them;
       // before, rows without an id were dropped by every sync (eaten marks lost)
@@ -1078,7 +1091,7 @@
   function pruneTombstones(days) {
     const cut = Date.now() - (days || 90) * DAY_MS;
     let n = 0;
-    ['foods', 'foodLog', 'workouts', 'dayMenus'].forEach(function (col) {
+    ['foods', 'foodLog', 'workouts', 'dayMenus', 'programs'].forEach(function (col) {
       const arr = state[col];
       if (!Array.isArray(arr)) return;
       const keep = arr.filter(function (r) {
@@ -1393,6 +1406,134 @@
     return copy;
   }
 
+  // ---------- v62: programs (groups of workouts) ----------
+  function liveProgramRows() { return (state.programs || []).filter(function (p) { return !p.deletedAt; }); }
+  function listPrograms() {
+    return liveProgramRows().slice().sort(function (a, b) { return (a.order - b.order) || (a.name < b.name ? -1 : 1); });
+  }
+  function getProgram(id) {
+    return id ? (liveProgramRows().find(function (p) { return p.id === id; }) || null) : null;
+  }
+  function programName(raw) { return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 40); }
+  function addProgram(name, opts) {
+    name = programName(name);
+    if (!name) return null;
+    state.programs = state.programs || [];
+    const maxOrder = liveProgramRows().reduce(function (m, p) { return Math.max(m, p.order); }, 0);
+    const row = touch(normalizeProgram({ id: (opts && opts.id) || uid(), name: name, order: maxOrder + 1 }));
+    state.programs.push(row);
+    commit();
+    return row;
+  }
+  function renameProgram(id, name) {
+    const row = getProgram(id);
+    name = programName(name);
+    if (!row || !name) return null;
+    row.name = name;
+    touch(row);
+    commit();
+    return row;
+  }
+  // moves one step in the order (dir -1 up, +1 down)
+  function moveProgram(id, dir) {
+    const list = listPrograms();
+    const i = list.findIndex(function (p) { return p.id === id; });
+    const j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= list.length) return false;
+    list.splice(j, 0, list.splice(i, 1)[0]);
+    list.forEach(function (p, k) { if (p.order !== k + 1) { p.order = k + 1; touch(p); } });
+    commit();
+    return true;
+  }
+  // the workouts stay, ungrouped
+  function deleteProgram(id) {
+    const row = getProgram(id);
+    if (!row) return 0;
+    let n = 0;
+    (state.templates || []).forEach(function (t) { if (t.programId === id) { t.programId = ''; touch(t); n++; } });
+    row.deletedAt = new Date().toISOString();
+    touch(row);
+    commit();
+    return n;
+  }
+  // a workout whose program is gone (deleted on another device) counts as ungrouped
+  function templateProgram(t) { return t && t.programId ? getProgram(t.programId) : null; }
+  function templatesOfProgram(id) { return (state.templates || []).filter(function (t) { return id && t.programId === id; }); }
+  function ungroupedTemplates() { return (state.templates || []).filter(function (t) { return !templateProgram(t); }); }
+  function setTemplateProgram(tplId, programId) {
+    const row = getTemplate(tplId);
+    if (!row) return null;
+    const pid = programId && getProgram(programId) ? programId : '';
+    if ((row.programId || '') === pid) return row;
+    return updateTemplate(tplId, { programId: pid });
+  }
+  // several workouts at once, one commit
+  function groupTemplates(ids, name) {
+    const p = addProgram(name);
+    if (!p) return null;
+    (ids || []).forEach(function (id) { const t = getTemplate(id); if (t) { t.programId = p.id; touch(t); } });
+    commit();
+    return p;
+  }
+
+  // First token of «FBW A» / «Push-B»; '' when the name is one word or the first word is a single letter/number.
+  function namePrefix(name) {
+    const parts = String(name || '').trim().split(/[\s\-–—·:|\/]+/).filter(Boolean);
+    if (parts.length < 2) return '';
+    return parts[0].length >= 2 && !/^\d+$/.test(parts[0]) && !/^(יום|ימים|אימון|תבנית|תוכנית|day|workout|session)$/i.test(parts[0]) ? parts[0] : '';
+  }
+  const PPL_WORDS = [[/push|דחיפה|דחיפות/i, 'Push'], [/pull|משיכה|משיכות/i, 'Pull'], [/legs?\b|רגליים|רגל/i, 'Legs']];
+  // a sensible name for a set of workouts the AI built
+  function suggestProgramName(rows) {
+    rows = rows || [];
+    let name = '';
+    const pre = rows.map(function (t) { return namePrefix(t.name); });
+    if (rows.length >= 2 && pre[0] && pre.every(function (x) { return x.toLowerCase() === pre[0].toLowerCase(); })) name = pre[0];
+    if (!name) {
+      const hits = PPL_WORDS.filter(function (w) { return rows.some(function (t) { return w[0].test(t.name || ''); }); });
+      if (hits.length >= 2) name = hits.map(function (h) { return h[1]; }).join(' ');
+    }
+    if (!name) {
+      const types = rows.map(function (t) { return t.type; });
+      if (rows.length >= 2 && types.every(function (x) { return x === 'full'; })) name = 'גוף מלא';
+      else if (rows.length === 2 && rows.some(function (t) { return /עליון|upper/i.test(t.name || ''); }) && rows.some(function (t) { return /תחתון|lower/i.test(t.name || ''); })) name = 'עליון תחתון';
+      else name = 'תוכנית ' + rows.length + ' ימים';
+    }
+    let out = name, k = 2;
+    const taken = listPrograms().map(function (p) { return p.name.toLowerCase(); });
+    while (taken.indexOf(out.toLowerCase()) >= 0) out = name + ' ' + (k++);
+    return out;
+  }
+  // One suggestion at a time for ungrouped workouts that look like a set (never applied silently).
+  // → { key, ids, names, name } or null. `skip` = keys the user dismissed.
+  function programSuggestion(skip) {
+    skip = skip || [];
+    const free = ungroupedTemplates();
+    const used = {};
+    const out = [];
+    const mine = free.filter(function (t) { return t.plan === 'mine'; });
+    if (mine.length >= 2) out.push({ ids: mine.map(function (t) { return t.id; }), rows: mine, name: suggestProgramName(mine) });
+    mine.length >= 2 && mine.forEach(function (t) { used[t.id] = 1; });
+    const groups = {};
+    free.filter(function (t) { return !used[t.id]; }).forEach(function (t) {
+      const k = namePrefix(t.name).toLowerCase();
+      if (k) (groups[k] = groups[k] || []).push(t);
+    });
+    Object.keys(groups).filter(function (k) { return groups[k].length >= 2; })
+      .sort(function (a, b) { return groups[b].length - groups[a].length || (a < b ? -1 : 1); })
+      .forEach(function (k) {
+        const rows = groups[k];
+        rows.forEach(function (t) { used[t.id] = 1; });
+        out.push({ ids: rows.map(function (t) { return t.id; }), rows: rows, name: namePrefix(rows[0].name) });
+      });
+    const letters = free.filter(function (t) { return !used[t.id] && /^[A-Za-z\u05d0-\u05ea]$/.test(String(t.name || '').trim()); });
+    if (letters.length >= 2) out.push({ ids: letters.map(function (t) { return t.id; }), rows: letters, name: letters.map(function (t) { return t.name.trim(); }).join(' ') });
+    const hit = out.map(function (g) {
+      return { key: String(g.name).toLowerCase(), ids: g.ids, names: g.rows.map(function (t) { return t.name; }), name: g.name };
+    }).find(function (g) { return skip.indexOf(g.key) < 0; });
+    return hit || null;
+  }
+
   function listMenus() {
     return (state.menus || []).slice();
   }
@@ -1629,6 +1770,7 @@
         metrics: state.metrics,
         foods: state.foods,
         templates: state.templates,
+        programs: state.programs,
         menus: state.menus,
         dayMenus: state.dayMenus,
         measures: state.measures,
@@ -1642,7 +1784,7 @@
   function importJSON(payload) {
     const raw = payload && payload.data ? payload.data : payload;
     if (!raw || typeof raw !== 'object') throw new Error('invalid');
-    const hasAny = raw.settings || raw.workouts || raw.nutrition || raw.weights || raw.metrics || raw.foods || raw.templates || raw.menus || raw.measures || raw.exercises || raw.substitutions || raw.foodLog;
+    const hasAny = raw.settings || raw.workouts || raw.nutrition || raw.weights || raw.metrics || raw.foods || raw.templates || raw.programs || raw.menus || raw.measures || raw.exercises || raw.substitutions || raw.foodLog;
     if (!hasAny) throw new Error('invalid');
     state = normalize(raw);
     settleNutrition();
@@ -1676,6 +1818,9 @@
     restoreNutritionAdjust: restoreNutritionAdjust,
     clearNutritionDrops: clearNutritionDrops,
     clearRecDrops: clearRecDrops,
+    listPrograms: listPrograms, getProgram: getProgram, addProgram: addProgram, renameProgram: renameProgram, moveProgram: moveProgram,
+    deleteProgram: deleteProgram, templateProgram: templateProgram, templatesOfProgram: templatesOfProgram, ungroupedTemplates: ungroupedTemplates,
+    setTemplateProgram: setTemplateProgram, groupTemplates: groupTemplates, suggestProgramName: suggestProgramName, programSuggestion: programSuggestion,
     getNutrition: getNutrition,
     upsertWeight: upsertWeight,
     deleteWeight: deleteWeight,

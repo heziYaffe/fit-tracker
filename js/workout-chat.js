@@ -4,8 +4,10 @@
    a system prompt) and a closed exercise catalog (exercise-catalog.js + the
    user's own + names from their history). The reply can build, edit, ask one
    question or just answer, and add/remove memory lines.
-   Two scopes, one chat UI:
-   - the plan: the templates tagged plan:'mine' (other templates are never touched)
+   Three scopes, one chat UI:
+   - the plan: the templates tagged plan:'mine' (other templates are never touched);
+     building a new plan also creates a program (v62) with a sensible name
+   - one program (v62): only that program's workouts
    - one existing template (manual ones too): «עריכה עם AI» edits only it
    Changes are written at once and can be undone (latest reply, or all of the
    conversation). Loads still come from FitEngine; an exercise that stays keeps
@@ -19,10 +21,11 @@
   const IDLE_MS = 6 * 60 * 60 * 1000;
   const MEM_MAX = 3000;
   const MAX_TPL_CHATS = 20;
+  const PROG = 'p:';
   let clock = function () { return Date.now(); };
   let provider = null;
   let busy = false;
-  let scope = null; // null = the plan, else a template id
+  let scope = null; // null = the plan, 'p:<programId>' = one program, else a template id
   let store = null; // { plan: chat, 'tpl:<id>': chat }
   let lastBody = null;
   let streamText = '';
@@ -138,10 +141,18 @@
   // ---------- the rows in scope ----------
   function planRows() { return (S().listTemplates() || []).filter(function (t) { return t.plan === TAG; }); }
   function sortDays(rows) { return rows.slice().sort(function (a, b) { return ((a.days || [])[0] == null ? 9 : a.days[0]) - ((b.days || [])[0] == null ? 9 : b.days[0]); }); }
-  function rowsIn(sc) { if (sc) { const t = S().getTemplate(sc); return t ? [t] : []; } return sortDays(planRows()); }
+  function isProg(sc) { return !!sc && String(sc).indexOf(PROG) === 0; }
+  function progId(sc) { return isProg(sc) ? String(sc).slice(PROG.length) : ''; }
+  function rowsIn(sc) {
+    if (isProg(sc)) return sortDays(S().templatesOfProgram(progId(sc)));
+    if (sc) { const t = S().getTemplate(sc); return t ? [t] : []; }
+    return sortDays(planRows());
+  }
   function hasPlan() { return planRows().length > 0; }
-  function scopeTemplate() { return scope ? S().getTemplate(scope) : null; }
-  function scopeMissing() { return !!scope && !scopeTemplate(); }
+  function scopeTemplate() { return scope && !isProg(scope) ? S().getTemplate(scope) : null; }
+  function scopeProgram() { return isProg(scope) ? S().getProgram(progId(scope)) : null; }
+  function scopeKind(sc) { sc = sc === undefined ? scope : sc; return !sc ? '' : (isProg(sc) ? 'program' : 'template'); }
+  function scopeMissing() { return !!scope && !(isProg(scope) ? scopeProgram() : scopeTemplate()); }
   function minutesOf(t) { const sets = (t.exercises || []).reduce(function (s, e) { return s + (Number(e.sets) || 0); }, 0); return Math.max(10, Math.round(sets * 3.2 / 5) * 5); }
   function weeklySets(rows) {
     const out = {};
@@ -172,7 +183,7 @@
   }
 
   // ---------- chat state (this device), one conversation per scope ----------
-  function key(sc) { return sc ? 'tpl:' + sc : 'plan'; }
+  function key(sc) { return sc ? (isProg(sc) ? 'prog:' + progId(sc) : 'tpl:' + sc) : 'plan'; }
   function freshChat(base, hasBase) { return { messages: [], changes: [], base: base || null, hasBase: !!hasBase }; }
   function lastAt(c) { const m = (c && c.messages) || []; for (let i = m.length - 1; i >= 0; i--) { const t = Date.parse(m[i].at || ''); if (Number.isFinite(t)) return t; } return null; }
   function readStore() {
@@ -194,7 +205,7 @@
   }
   function persist() {
     const st = readStore();
-    const tpl = Object.keys(st).filter(function (k) { return k.indexOf('tpl:') === 0; });
+    const tpl = Object.keys(st).filter(function (k) { return k.indexOf('tpl:') === 0 || k.indexOf('prog:') === 0; });
     if (tpl.length > MAX_TPL_CHATS) {
       tpl.sort(function (a, b) { return (lastAt(st[a]) || 0) - (lastAt(st[b]) || 0); }).slice(0, tpl.length - MAX_TPL_CHATS).forEach(function (k) { if (k !== key(scope)) delete st[k]; });
     }
@@ -229,7 +240,7 @@
       catalog: catalog(state).map(function (x) { return [x.id, x.name, x.m, x.eq.join('/'), x.c ? 'c' : '', x.st ? 'st' : ''].join('|'); }),
       recovery: recovery(state)
     };
-    if (scope) body.scope = 'template';
+    if (scope && !isProg(scope)) body.scope = 'template';
     lastBody = body;
     return body;
   }
@@ -384,6 +395,8 @@
       else St.addTemplate(clone(t));
     });
   }
+  // undoing the change that created a program (and its workouts) removes the empty program too
+  function dropEmptyProgram(id) { if (id && S().getProgram(id) && !S().templatesOfProgram(id).length) S().deleteProgram(id); }
   function sig(rows) { return JSON.stringify((rows || []).map(function (t) { return [t.id, t.name, (t.days || []).join(), (t.exercises || []).map(function (e) { return [e.name, e.sets, e.repsMin, e.repsMax, e.restSec]; })]; })); }
   function currentOf(ids) { return ids.map(function (id) { return S().getTemplate(id); }).filter(Boolean); }
 
@@ -412,12 +425,13 @@
               restSec: Number(e.restSec) || 90, supersetWithNext: !!e.supersetWithNext, notes: String(e.notes || '').slice(0, 80) };
           }).filter(Boolean) };
       }).filter(function (d) { return d.exercises.length; });
-      if (scope) days = days.slice(0, 1);
+      if (scopeKind() === 'template') days = days.slice(0, 1);
       if (!days.length) throw new Error('ה-AI החזיר תוכנית שלא הצלחתי לקרוא.');
       if (dropped) msg.dropped = dropped;
       const before = clone(rowsIn(scope));
       const rows = root.FitAI.planToTemplates(S().getState(), { days: days });
-      if (scope) {
+      let createdProgram = null;
+      if (scopeKind() === 'template') {
         const old = before[0];
         const row = rows[0];
         row.id = old.id; row.days = (old.days || []).slice(); row.plan = old.plan || '';
@@ -425,11 +439,25 @@
         row.exercises = mergeEx(old.exercises, row);
       } else {
         const free = before.slice();
+        const inProg = scopeKind() === 'program';
+        // the program these workouts live in: the scoped one, the plan's own, or a new one
+        let pid = inProg ? progId(scope) : '';
+        if (!pid) {
+          const cnt = {};
+          before.forEach(function (b) { if (b.programId && S().getProgram(b.programId)) cnt[b.programId] = (cnt[b.programId] || 0) + 1; });
+          pid = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; })[0] || '';
+        }
+        if (!pid) {
+          const nm = typeof r.program === 'string' && r.program.trim() ? r.program : S().suggestProgramName(rows);
+          const created = S().addProgram(nm);
+          if (created) { pid = created.id; createdProgram = created; }
+        }
         rows.forEach(function (row) {
-          row.plan = TAG;
+          row.plan = inProg ? '' : TAG;
+          row.programId = pid;
           let k = free.findIndex(function (b) { return b.name === row.name; });
           if (k < 0 && action === 'edit') k = free.findIndex(function (b) { return (b.days || [])[0] === row.days[0]; });
-          if (k >= 0) { row.id = free[k].id; row.exercises = mergeEx(free[k].exercises, row); free.splice(k, 1); }
+          if (k >= 0) { row.id = free[k].id; row.exercises = mergeEx(free[k].exercises, row); if (inProg) row.plan = free[k].plan || ''; if (!(free[k].days || []).length) row.days = []; free.splice(k, 1); }
           else row.id = uid();
         });
       }
@@ -438,9 +466,15 @@
       restore(rows, ids);
       const after = clone(currentOf(rows.map(function (t) { return t.id; })));
       const dl = dayLines(before, after);
+      if (createdProgram && dl.length) {
+        if (dl[0].day === 'תוכנית חדשה') dl[0].text += ' · תוכנית «' + createdProgram.name + '»';
+        else dl.unshift({ day: 'תוכנית', id: '', text: 'נוצרה «' + createdProgram.name + '»' });
+      }
+      if (createdProgram && !dl.length) S().deleteProgram(createdProgram.id);
       if (dl.length) {
         if (!chat.hasBase) { chat.base = before; chat.hasBase = true; }
         const ch = { id: uid(), msg: msg.id, before: before, after: after, ids: ids, lines: dl, undone: false };
+        if (createdProgram) ch.newProgram = createdProgram.id;
         chat.changes.push(ch);
         chat.changes = chat.changes.slice(-30);
         msg.change = ch.id;
@@ -464,6 +498,7 @@
     const ids = ch.ids || (ch.after || []).map(function (t) { return t.id; });
     if (sig(currentOf((ch.after || []).map(function (t) { return t.id; }))) !== sig(ch.after)) return { ok: false };
     restore(ch.before, ids);
+    dropEmptyProgram(ch.newProgram);
     ch.undone = true;
     persist(); notify();
     return { ok: true };
@@ -476,7 +511,7 @@
     const ids = [];
     c.changes.forEach(function (x) { (x.ids || []).forEach(function (i) { if (ids.indexOf(i) < 0) ids.push(i); }); });
     restore(c.base || [], ids);
-    c.changes.forEach(function (x) { x.undone = true; });
+    c.changes.forEach(function (x) { dropEmptyProgram(x.newProgram); x.undone = true; });
     persist(); notify();
     return true;
   }
@@ -499,7 +534,8 @@
     const m = load().messages;
     const last = m[m.length - 1];
     if (last && last.role === 'model' && last.suggestions && last.suggestions.length) return last.suggestions;
-    if (scope) return ['להחליף תרגיל', 'לקצר ל-45 דקות', 'עוד סט לתרגיל הראשון'];
+    if (scopeKind() === 'template') return ['להחליף תרגיל', 'לקצר ל-45 דקות', 'עוד סט לתרגיל הראשון'];
+    if (scopeKind() === 'program') return rowsIn(scope).length ? ['להחליף תרגיל', 'יום קצר יותר', 'עוד כתפיים'] : ['3 ימים בשבוע, חדר כושר', '4 ימים, מסה', 'אימוני בית, משקל גוף'];
     return hasPlan() ? ['להחליף תרגיל', 'יום קצר יותר', 'עוד כתפיים'] : ['3 ימים בשבוע, חדר כושר', '4 ימים, מסה', 'אימוני בית, משקל גוף'];
   }
 
@@ -508,7 +544,7 @@
     setProvider: function (fn) { provider = typeof fn === 'function' ? fn : null; },
     setClock: function (fn) { clock = typeof fn === 'function' ? fn : function () { return Date.now(); }; },
     available: available, isBusy: function () { return busy; },
-    scope: function () { return scope; }, setScope: setScope, scopeTemplate: scopeTemplate, scopeMissing: scopeMissing,
+    scope: function () { return scope; }, setScope: setScope, scopeTemplate: scopeTemplate, scopeProgram: scopeProgram, scopeKind: scopeKind, PROG: PROG, scopeMissing: scopeMissing,
     messages: function () { return load().messages; }, state: function () { return load(); },
     send: send, retry: retry, newConversation: newConversation,
     memoryText: memoryText, setMemoryText: setMemoryText, memory: memory, applyMemoryOps: applyMemoryOps,
