@@ -116,11 +116,16 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
+      // overnight QA: offline, reg.update() rejects («Script sw.js load failed»); that was an
+      // unhandled promise rejection on every offline open / return to the app
+      var updateSW = function (reg) {
+        try { var pr = reg.update(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) { /* ignore */ }
+      };
       navigator.serviceWorker.register('./sw.js?v=' + encodeURIComponent((window.FitConfig && FitConfig.APP_VERSION) || ''), { updateViaCache: 'none' }).then(function (reg) {
-        reg.update();
+        updateSW(reg);
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'visible') {
-            reg.update();
+            updateSW(reg);
             checkAppVersion();
           }
         });

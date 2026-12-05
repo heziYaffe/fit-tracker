@@ -1459,7 +1459,7 @@
     const ok = items.filter(function (it) { return !it.unmatched; });
     const tot = F ? F.totals(ok) : { calories: 0, protein: 0, carbs: 0, fat: 0 };
     return '<section class="card quick-log">' +
-      '<div class="section-title" style="margin-top:0"><h2>מה אכלת?</h2><div class="ql-head-btns">' +
+      '<div class="section-title ql-head" style="margin-top:0"><h2>מה אכלת?</h2><div class="ql-head-btns">' +
       '<button type="button" class="linkish" data-action="edit-food" data-id="">+ מאכל משלי</button>' +
       '<button type="button" class="linkish" data-action="ql-barcode">' + (q.barcode ? 'סגירה' : 'הקלדת ברקוד') + '</button>' +
       '<button type="button" class="btn tiny ql-scan" data-action="scan-open" data-target="ql">סריקת ברקוד</button></div></div>' +
@@ -5044,6 +5044,7 @@
   /* ---------- top-level render ---------- */
 
   function render() {
+    ui.renderGen = (ui.renderGen || 0) + 1;
     if (MCx() && MCx().syncCustom) { try { MCx().syncCustom(); } catch (e) { /* ignore */ } }
     applyRecoveryTint();
     const main = document.getElementById('main');
@@ -5090,6 +5091,10 @@
 
   function setTab(tab) {
     if (C && ['home', 'workouts', 'nutrition', 'progress', 'settings'].indexOf(tab) === -1) tab = 'home';
+    // overnight QA: an undo toast from one screen («נוסף ליומן · בטל») followed you to the next
+    // one for up to 5s and sat over its buttons (in the live workout: over «רשום סט»), so a tap
+    // meant for that screen undid the food log. Leaving the screen keeps the change.
+    if (ui.tab !== tab) commitPendingUndo();
     ui.tab = tab;
     if (tab !== 'workouts') ui.planChat = false;
     ui.tplMore = null;
@@ -5105,6 +5110,7 @@
   }
 
   function openLive() {
+    commitPendingUndo();
     const L = root.FitLive;
     if (!L.getSession()) L.start();
     L.startClocks();
@@ -5547,8 +5553,35 @@
     go();
   }
 
+  // overnight QA: a fast double tap fell through to whatever the first tap had just
+  // rendered under the finger (food «שמירה» → a meal sheet underneath, «אכלתי» → the next
+  // meal's «אכלתי», «התחל אימון» → «רשום סט», «סיום» → a button on home). A real tap that
+  // comes within 320ms of the previous one, after the screen was re-rendered, and lands on a
+  // different control at the same spot is dropped. Repeating the same control (steppers, +1 water)
+  // and quick taps elsewhere (open a menu, pick an item) still work.
+  function tapKey(btn, target) {
+    if (!btn) return target && target.id === 'overlay' ? 'overlay' : '';
+    const d = btn.dataset || {};
+    return Object.keys(d).sort().map(function (k) { return k + '=' + d[k]; }).join('&');
+  }
+  function isGhostTap(ev, btn) {
+    if (!ev || !ev.isTrusted) return false;
+    const key = tapKey(btn, ev.target);
+    if (!key) return false;
+    const now = Date.now();
+    const prev = ui.lastTap;
+    const x = Number(ev.clientX) || 0, y = Number(ev.clientY) || 0;
+    ui.lastTap = { at: now, key: key, gen: ui.renderGen || 0, x: x, y: y };
+    // a ghost tap lands where the finger already was; a quick tap elsewhere (menu → item) is deliberate
+    const near = Math.abs(x - (prev ? prev.x : 0)) < 30 && Math.abs(y - (prev ? prev.y : 0)) < 30;
+    if (!prev || now - prev.at > 320 || (ui.renderGen || 0) === prev.gen || key === prev.key || !near) return false;
+    ui.lastTap = prev;
+    return true;
+  }
+
   function onClick(ev) {
     const btn = ev.target.closest('[data-action]');
+    if (isGhostTap(ev, btn)) { ev.preventDefault(); ev.stopPropagation(); return; }
     if (!btn) {
       if (ev.target.id === 'overlay' && !document.body.classList.contains('kb-open')) closeModal();
       return;
@@ -6407,7 +6440,18 @@
       render();
       return;
     }
-    if (action === 'live-select-ex') { root.FitLive.selectExercise(Number(btn.dataset.index)); render(); return; }
+    if (action === 'live-select-ex') {
+      root.FitLive.selectExercise(Number(btn.dataset.index));
+      render();
+      // overnight QA: picking an exercise from «האימון הזה» (bottom of the page) left the
+      // view at the bottom; the chosen exercise (and its log button) is at the top
+      const card = document.querySelector('#main .live-ex');
+      if (card) {
+        const top = card.getBoundingClientRect().top;
+        if (top < 0 || top > window.innerHeight * 0.6) window.scrollTo(0, Math.max(0, window.scrollY + top - 8));
+      }
+      return;
+    }
     if (action === 'live-step') {
       const field = btn.dataset.field;
       let delta = Number(btn.dataset.delta);
@@ -6441,6 +6485,9 @@
       return;
     }
     if (action === 'live-log') {
+      // overnight QA: a double tap logged two identical sets; nobody logs two sets in 0.7s
+      if (ev.isTrusted && Date.now() - (ui.lastSetAt || 0) < 700) return;
+      if (ev.isTrusted) ui.lastSetAt = Date.now();
       if (root.FitLive.unlockAudio) root.FitLive.unlockAudio();
       const row = root.FitLive.logSet();
       if (!row) { toast('יש להזין משקל, חזרות או זמן'); return; }

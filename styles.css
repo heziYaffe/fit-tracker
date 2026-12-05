@@ -2245,7 +2245,7 @@ button.linkish.add-rest {
   z-index: 5;
   margin: 18px -8px 0;
   padding: 12px 10px calc(10px + var(--safe-b, 0px));
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) 95%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--line);
@@ -2281,6 +2281,23 @@ button.linkish.add-rest {
   margin-top: 4px;
 }
 body.is-live .main { padding-bottom: 8px; }
+/* overnight QA: on short screens (iPhone SE / mini, 667px and below) the sticky dock
+   took ~60% of the viewport and hid the plan, the session targets and last time.
+   Label beside the stepper, smaller steppers, no step hint: about 200px instead of 343. */
+@media (max-height: 740px) {
+  .live-dock { padding: 8px 10px calc(8px + var(--safe-b, 0px)); margin-top: 12px; }
+  .live-dock .step-grid { gap: 8px; margin: 0 0 8px; }
+  .live-dock .step-col { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; }
+  .live-dock .step-col > .label { margin: 0; }
+  .live-dock .step-col > .oh-unit { display: none; }
+  .live-dock .step-col > .hp-legend { grid-column: 1 / -1; margin-top: 2px !important; }
+  .live-dock .big-stepper { gap: 6px; }
+  .live-dock .step-btn { min-width: 52px; min-height: 52px; font-size: 1.35rem; border-radius: 16px; }
+  .live-dock .step-val, .live-dock input.step-val { min-width: 72px; width: 4.6ch; font-size: 2rem; }
+  .live-dock .live-log { min-height: 50px; font-size: 1.1rem; margin-top: 0; }
+  .live-dock .live-actions { margin-top: 6px; }
+  .live-dock .live-actions:empty { display: none; }
+}
 
 .metric-info-body { font-size: 1rem; line-height: 1.55; margin: 8px 0 0; }
 
@@ -2957,3 +2974,8 @@ body.kb-open .mc-chips { display: none; }
 .tgt-badge.auto { background: var(--accent-dim); color: var(--accent); border-color: transparent; }
 .tgt-badge.manual { background: transparent; color: var(--text); }
 .tgt-reset { min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; }
+/* overnight QA: «מה אכלת?» broke onto two lines at 375-390px once v63 added «+ מאכל משלי»;
+   the title keeps one line and the buttons take the rest (or their own row) */
+.section-title.ql-head { align-items: flex-start; }
+.section-title.ql-head h2 { white-space: nowrap; flex: 0 0 auto; line-height: 44px; }
+.section-title.ql-head .ql-head-btns { flex: 0 1 auto; min-width: 0; justify-content: flex-end; column-gap: 10px; row-gap: 4px; }
