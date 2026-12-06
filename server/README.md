@@ -82,7 +82,7 @@ window.FitCloudConfig = {
 
 אם תעדיפו Worker במקום Edge Function, ראו `server/cloudflare-worker/`. אפשר להעתיק את `wrangler.toml.example`, לשים סודות ב-`wrangler secret put`, ולעדכן את `WHOOP_REDIRECT_URI` ואת כתובת ה-webhook ב-Whoop. אפשר גם להפנות (`WHOOP_FN_URL`) לפונקציית Supabase שכבר נפרסה.
 
-### מיפוי Whoop → פיט
+### מיפוי Whoop → Stride
 
 | Whoop | אצלנו |
 | --- | --- |

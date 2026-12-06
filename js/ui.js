@@ -2620,7 +2620,7 @@
     ctx.textAlign = 'right';
     ctx.fillStyle = '#b49cc8';
     ctx.font = '600 36px "Noto Sans Hebrew","Arial Hebrew",sans-serif';
-    ctx.fillText('פיט', w - 80, 110);
+    ctx.fillText('Stride', w - 80, 110);
     ctx.fillStyle = '#f3eaff';
     ctx.font = '800 86px "Noto Sans Hebrew","Arial Hebrew",sans-serif';
     ctx.fillText(stats.kind === 'partial' ? 'השבוע עד כה' : 'סיכום שבועי', w - 80, 210);
@@ -5319,7 +5319,7 @@
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = (Store.isDemoMode() ? 'fit-tracker-demo-' : 'fit-tracker-backup-') + E.todayISO() + (suffix || '') + '.json';
+    a.download = (Store.isDemoMode() ? 'stride-demo-' : 'stride-backup-') + E.todayISO() + (suffix || '') + '.json';
     document.body.appendChild(a);
     a.click();
     setTimeout(function () {

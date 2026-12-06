@@ -267,7 +267,7 @@
   }
 
   function shareText(stats) {
-    const lines = ['סיכום שבועי · פיט', formatRange(stats)];
+    const lines = ['סיכום שבועי · Stride', formatRange(stats)];
     lines.push((stats.workouts || 0) + ' אימונים · ' + (stats.prs || []).length + ' שיאים');
     if (stats.volumeChange != null) {
       const sign = stats.volumeChange > 0 ? '+' : '';

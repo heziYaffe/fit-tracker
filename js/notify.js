@@ -183,12 +183,12 @@
       data: { url: note.url || './' }
     };
     function viaPage() {
-      try { new Notification(note.title || 'פיט', opts); return true; }
+      try { new Notification(note.title || 'Stride', opts); return true; }
       catch (e) { return false; }
     }
     if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.ready) {
       return navigator.serviceWorker.ready.then(function (reg) {
-        if (reg && reg.showNotification) return reg.showNotification(note.title || 'פיט', opts).then(function () { return true; });
+        if (reg && reg.showNotification) return reg.showNotification(note.title || 'Stride', opts).then(function () { return true; });
         return viaPage();
       }).catch(function () { return viaPage(); });
     }

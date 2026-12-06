@@ -1,4 +1,4 @@
--- Fit Tracker — Supabase schema (run in the SQL editor).
+-- Stride (fit-tracker) — Supabase schema (run in the SQL editor).
 -- Do not put secrets in this file.
 
 create extension if not exists "pgcrypto";

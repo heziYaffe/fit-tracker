@@ -1,5 +1,5 @@
 /* פיט — service worker */
-const CACHE = 'fit-tracker-v65';
+const CACHE = 'fit-tracker-v66';
 const ASSETS = [
   './',
   './index.html',
@@ -78,7 +78,7 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type !== 'show-notification') return;
   event.waitUntil(
-    self.registration.showNotification(data.title || 'פיט', {
+    self.registration.showNotification(data.title || 'Stride', {
       body: data.body || '',
       icon: './icon-192.png',
       badge: './icon-192.png',
@@ -108,7 +108,7 @@ self.addEventListener('notificationclick', (event) => {
 self.addEventListener('push', (event) => {
   let payload = {};
   try { payload = event.data ? event.data.json() : {}; } catch (err) { payload = {}; }
-  const title = payload.title || 'פיט';
+  const title = payload.title || 'Stride';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body || '',
