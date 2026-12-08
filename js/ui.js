@@ -4821,13 +4821,12 @@
     const pr = L.prForDraft();
     const prog = L.progress ? L.progress() : { current: sess.currentEx + 1, total: sess.exercises.length };
     const nxt = L.nextExercise ? L.nextExercise() : sess.exercises[sess.currentEx + 1];
+    const nextInGroup = !!(nxt && L.supersetGroup && L.supersetGroup(sess.currentEx).indexOf(sess.exercises.indexOf(nxt)) !== -1 && L.supersetGroup(sess.currentEx).length > 1);
     const lastSets = ex ? E.lastSessionSets(state(), ex.name, null) : [];
     const lastHtml = lastSets.length
-      ? '<div class="last-sets"><div class="label">פעם קודמת</div><div class="set-pills">' +
-        lastSets.map(function (s, i) {
-          return '<span class="set-pill">סט ' + (i + 1) + ': ' + setShort(s, ex) + '</span>';
-        }).join('') + '</div></div>'
-      : '<p class="hp-legend">אין היסטוריה לתרגיל הזה עדיין.</p>';
+      ? '<p class="last-sets last-line"><span class="label">פעם קודמת</span> ' +
+        lastSets.map(function (s) { return '<span class="set-pill">' + setShort(s, ex) + '</span>'; }).join('') + '</p>'
+      : '<p class="hp-legend last-line">אין היסטוריה לתרגיל הזה · מתחילים מהיעד</p>';
     const restClock = L.formatHoldClock ? L.formatHoldClock(restElapsed) : formatSecs(restElapsed);
     const restBar = restOn
       ? '<div class="rest-banner rest-up' + (restTarget && restElapsed >= restTarget ? ' over-target' : '') + '" id="rest-banner">' +
@@ -4858,10 +4857,22 @@
         const ssNext = !!(sid && nextI >= 0 && sess.exercises[nextI].supersetId === sid);
         const ssHead = !!(sid && !ssPrev && ssNext);
         if (ssHead) html += '<div class="ss-group"><div class="ss-label">סופרסט</div>';
-        html += '<button type="button" class="list-item' + (i === sess.currentEx ? ' on' : '') + (parked ? ' skipped' : '') + (ssHead || ssPrev ? ' ss' : '') + '" data-action="live-select-ex" data-index="' + i + '">' +
+        // v67: ▲▼ reorder and a superset link per row (plain buttons: reliable on iOS Safari)
+        let tools = '';
+        if (!parked && indices.length > 1) {
+          const linked = !!(sid && nextI === i + 1 && sess.exercises[nextI].supersetId === sid);
+          tools = '<div class="live-row-tools">' +
+            '<button type="button" class="btn tiny" data-action="live-move" data-index="' + i + '" data-dir="-1" aria-label="הזזה למעלה"' + (pos === 0 ? ' disabled' : '') + '>▲</button>' +
+            '<button type="button" class="btn tiny" data-action="live-move" data-index="' + i + '" data-dir="1" aria-label="הזזה למטה"' + (pos === indices.length - 1 ? ' disabled' : '') + '>▼</button>' +
+            (nextI === i + 1
+              ? '<button type="button" class="btn tiny live-ss-btn' + (linked ? ' on' : '') + '" data-action="live-ss" data-index="' + i + '" data-link="' + (linked ? '0' : '1') + '">' + (linked ? 'נתק מהבא' : 'סופרסט עם הבא') + '</button>'
+              : '') +
+            '</div>';
+        }
+        html += '<div class="live-row' + (parked ? ' parked' : '') + '"><button type="button" class="list-item' + (i === sess.currentEx ? ' on' : '') + (parked ? ' skipped' : '') + (ssHead || ssPrev ? ' ss' : '') + '" data-action="live-select-ex" data-index="' + i + '">' +
           '<div class="title">' + (i + 1) + '. ' + esc(item.name) + ' ' + staticBadge(item, item.name) + ' ' + maxBadge(item) + ' ' + bwBadge(item, item.name) +
           (parked ? ' · <span class="badge-skip">' + (item.skipped ? 'דולג' : 'סיום מוקדם') + '</span>' : (target ? ' · ' + done + '/' + target : '')) + '</div>' +
-          '<div class="sub">' + esc(sets) + '</div></button>';
+          '<div class="sub">' + esc(sets) + '</div></button>' + tools + '</div>';
         if ((ssHead || ssPrev) && !ssNext) html += '</div>';
       });
       return html;
@@ -4882,7 +4893,7 @@
     const hold = L.holdState ? L.holdState() : null;
     const planned = ex && ex.targetSets
       ? '<p class="planned">מתוכנן: ' + ex.targetSets + ' סטים × ' + repsTargetLabel(ex) +
-        ' · ' + loadLabel(ex.targetWeight, isBwEx(ex, ex.name)) + '</p>'
+        ' · ' + loadLabel((!ex.insteadOf && ex.planWeight != null && ex.planWeight !== '') ? ex.planWeight : ex.targetWeight, isBwEx(ex, ex.name)) + '</p>'
       : '';
     const liveRec = (ex && root.FitLive && root.FitLive.loadRecommendation)
       ? root.FitLive.loadRecommendation(ex.name, root.FitLive.recOptsFromExercise(ex))
@@ -4904,7 +4915,7 @@
         '<div class="kicker" id="hold-sub">' + (hold.phase === 'ready' ? 'מתחילים בעוד רגע' : (hold.isMax ? 'ספירה קדימה עד שתעצרו' : (hold.overtime ? 'המשיכו או עצרו כדי לרשום' : 'יעד ' + formatSecs(hold.target)))) + '</div>' +
         '<button type="button" class="btn primary wide" data-action="live-hold-stop">' + (hold.phase === 'ready' ? 'ביטול' : 'עצור ושמור') + '</button></div>'
       : '';
-    const setList = ex ? '<ul class="set-list">' +
+    const setList = (ex && ex.sets.length) ? '<ul class="set-list">' +
       (ex.sets.map(function (s, i) {
         const restVal = (s.restAfter != null && s.restAfter !== '') ? String(s.restAfter) : '';
         const restEdit = restVal === '' ? '' : (
@@ -4913,11 +4924,41 @@
         );
         return '<li class="done"><span>סט ' + (i + 1) + '</span><span>' + setShort(s, ex) + (s.pr ? ' ⭐' : '') + restEdit + '</span></li>';
       }).join('')) +
-      '<li class="current"><span>סט ' + (ex.sets.length + 1) + '</span><span>עכשיו</span></li>' +
-      (ex.targetSets ? Array.from({ length: Math.max(0, ex.targetSets - ex.sets.length - 1) }).map(function (_, i) {
-        return '<li class="todo"><span>סט ' + (ex.sets.length + 2 + i) + '</span><span>מתוכנן</span></li>';
-      }).join('') : '') +
       '</ul>' : '';
+
+    // v67: everything secondary lives behind two toggles under the exercise card
+    const editOpen = !!ui.liveEdit;
+    const listOpen = !ex || (ui.liveList != null ? !!ui.liveList : !sess.templateId);
+    const editPanel = (ex && !parkedNow && editOpen)
+      ? (function () {
+        const rangeVal = (ex.repsMin && ex.repsMax && Number(ex.repsMax) !== Number(ex.repsMin))
+          ? (ex.repsMin + '-' + ex.repsMax)
+          : String(ex.repsMin || ex.targetReps || '');
+        return '<section class="card live-edit"><div class="session-edit"><div class="session-edit-label">יעד באימון הזה בלבד</div><div class="session-edit-row">' +
+          '<label>סטים <input type="number" min="1" inputmode="numeric" data-live-target="targetSets" value="' + esc(ex.targetSets || '') + '" /></label>' +
+          (isStaticEx(ex, ex.name)
+            ? '<label>שניות <input type="number" min="0" inputmode="numeric" data-live-target="targetSecs" value="' + esc(ex.targetSecs || '') + '" /></label>'
+            : (isMaxReps(ex) ? '' : '<label>טווח <input type="text" dir="ltr" inputmode="text" data-live-target="repsRange" placeholder="8-12" value="' + esc(rangeVal) + '" /></label>')) +
+          '</div></div>' + recHtml +
+          (suggest && !(isMaxReps(ex) && /שיא MAX/.test(suggest)) ? '<p class="suggest-reason">' + esc(suggest) + '</p>' : '') +
+          '</section>';
+      }())
+      : '';
+    const toolsRow = ex
+      ? '<div class="live-tools">' +
+        (parkedNow ? '' : '<button type="button" class="btn tiny' + (editOpen ? ' on' : '') + '" data-action="live-toggle-edit" aria-expanded="' + editOpen + '">✎ יעד והמלצה</button>') +
+        '<button type="button" class="btn tiny' + (listOpen ? ' on' : '') + '" data-action="live-toggle-list" aria-expanded="' + listOpen + '">☰ כל התרגילים · ' + sess.exercises.length + '</button></div>'
+      : '';
+    const listPanel = listOpen
+      ? ('<section class="card live-all">' +
+        (exList ? '<div class="section-title"><h2>האימון הזה</h2></div><div class="list live-list">' + exList + '</div>' : '') +
+        '<h3 class="live-add-title">הוסף תרגיל</h3>' +
+        '<div class="live-add"><input type="text" id="live-ex-name" placeholder="שם התרגיל" autocomplete="off" />' +
+        '<button type="button" class="btn primary" data-action="live-add-ex">הוספה</button></div>' +
+        '<div id="live-ex-suggest" class="ex-suggest" hidden></div>' +
+        '<details class="live-type"' + (sess.templateId ? '' : ' open') + '><summary>סוג אימון</summary><div class="chips">' + chips + '</div></details>' +
+        '</section>')
+      : '';
 
     return '<header class="live-head">' +
       '<button type="button" class="btn ghost" data-action="cancel-live">יציאה</button>' +
@@ -4927,8 +4968,7 @@
       '</header>' +
       (prog.total ? '<div class="live-progress"><span>תרגיל ' + ltr(prog.current + ' / ' + prog.total) + '</span>' +
         '<div class="bar"><i style="width:' + Math.round((prog.current / prog.total) * 100) + '%"></i></div></div>' : '') +
-      (nxt ? '<div class="next-up">הבא בתור: <strong>' + esc(nxt.name) + '</strong></div>' : '') +
-      '<details class="live-type"' + (sess.templateId ? '' : ' open') + '><summary>סוג אימון</summary><div class="chips">' + chips + '</div></details>' +
+      (nxt ? '<div class="next-up">' + (nextInGroup ? 'הבא בסופרסט' : 'הבא בתור') + ': <strong>' + esc(nxt.name) + '</strong></div>' : '') +
       restBar +
       (ex
         ? ('<section class="card live-ex"><div class="live-ex-head"><h1>' + esc(ex.name) + ' ' + staticBadge(ex, ex.name) + ' ' + maxBadge(ex) + ' ' + bwBadge(ex, ex.name) + '</h1>' +
@@ -4947,23 +4987,10 @@
             const names = group.map(function (idx) { return esc(sess.exercises[idx].name); }).join(' + ');
             return '<p class="ss-now">סופרסט · ' + names + '</p>';
           }()) + planned +
-          (function () {
-            if (!ex || parkedNow) return '';
-            const rangeVal = (ex.repsMin && ex.repsMax && Number(ex.repsMax) !== Number(ex.repsMin))
-              ? (ex.repsMin + '-' + ex.repsMax)
-              : String(ex.repsMin || ex.targetReps || '');
-            return '<div class="session-edit"><div class="session-edit-label">יעד באימון הזה בלבד</div><div class="session-edit-row">' +
-              '<label>סטים <input type="number" min="1" inputmode="numeric" data-live-target="targetSets" value="' + esc(ex.targetSets || '') + '" /></label>' +
-              (isStaticEx(ex, ex.name)
-                ? '<label>שניות <input type="number" min="0" inputmode="numeric" data-live-target="targetSecs" value="' + esc(ex.targetSecs || '') + '" /></label>'
-                : (isMaxReps(ex) ? '' : '<label>טווח <input type="text" dir="ltr" inputmode="text" data-live-target="repsRange" placeholder="8-12" value="' + esc(rangeVal) + '" /></label>')) +
-              '</div></div>';
-          }()) + recHtml + maxHint + holdBanner +
+          maxHint + holdBanner +
           lastHtml +
           (ex.notes ? '<p class="hp-legend">' + esc(ex.notes) + '</p>' : '') +
-          (suggest && !(isMaxReps(ex) && /שיא MAX/.test(suggest)) ? '<p class="suggest-reason">' + esc(suggest) + '</p>' : '') +
           (pr.isPR ? '<div class="live-pr">⭐ שיא חדש בסט הזה! ' + prTags(pr.types) + '</div>' : '') +
-          (pr.baseline && !ex.sets.length ? '<p class="hp-legend">פעם ראשונה בתרגיל הזה · היום קובעים בסיס.</p>' : '') +
           setList +
           (parkedNow ? '' : (function () {
             const wStep = E.weightStep ? E.weightStep(ex.name, sess.draft.weight) : 2.5;
@@ -4992,19 +5019,16 @@
                   '<button type="button" class="step-btn" data-action="live-step" data-field="reps" data-dir="1" aria-label="הוספת חזרה">+</button>' +
                   '</div><p class="oh-unit">קפיצה של חזרה אחת</p></div>')) +
               '</div>' +
-              (isSt && !hold ? '<button type="button" class="btn primary wide live-log live-hold-start" data-action="live-hold-start">התחל טיימר</button>' : '') +
-              (hold ? '' : '<button type="button" class="btn' + (isSt ? '' : ' primary') + ' wide live-log" data-action="live-log">' + (isSt ? 'רשום בלי טיימר · סט ' : 'רשום סט ') + (ex.sets.length + 1) + '</button>') +
+              (isSt && !hold ? '<button type="button" class="btn primary wide live-log live-hold-start" data-action="live-hold-start" data-lead="0">התחל טיימר</button>' +
+                '<button type="button" class="linkish live-hold-lead" data-action="live-hold-start" data-lead="3000">התחל אחרי 3 שניות</button>' : '') +
+              (hold ? '' : '<button type="button" class="btn' + (isSt ? '' : ' primary') + ' wide live-log" data-action="live-log">' + (isSt ? 'רשום בלי טיימר · סט ' : 'רשום סט ') + (ex.sets.length + 1) + (ex.targetSets ? ' מתוך ' + ex.targetSets : '') + '</button>') +
               '<div class="live-actions">' +
               (ex.sets.length && !ex.skipped && !ex.finishedEarly ? '<button type="button" class="btn" data-action="live-undo">בטל סט</button>' : '') +
               '</div></div>';
           }())) +
           '</section>')
         : '<section class="card"><p>הוסיפו תרגיל כדי להתחיל לתעד סטים.</p></section>') +
-      '<section class="card"><h2>הוסף תרגיל</h2>' +
-      '<div class="live-add"><input type="text" id="live-ex-name" placeholder="שם התרגיל" autocomplete="off" />' +
-      '<button type="button" class="btn primary" data-action="live-add-ex">הוספה</button></div>' +
-      '<div id="live-ex-suggest" class="ex-suggest" hidden></div></section>' +
-      (exList ? '<div class="section-title"><h2>האימון הזה</h2></div><div class="list">' + exList + '</div>' : '');
+      toolsRow + editPanel + listPanel;
   }
 
   function renderLiveSummary() {
@@ -5111,6 +5135,8 @@
 
   function openLive() {
     commitPendingUndo();
+    ui.liveEdit = false;
+    ui.liveList = undefined;
     const L = root.FitLive;
     if (!L.getSession()) L.start();
     L.startClocks();
@@ -6440,6 +6466,28 @@
       render();
       return;
     }
+    if (action === 'live-toggle-edit') { ui.liveEdit = !ui.liveEdit; render(); return; }
+    if (action === 'live-toggle-list') {
+      const sess0 = root.FitLive.getSession();
+      const cur = ui.liveList != null ? !!ui.liveList : !(sess0 && sess0.templateId);
+      ui.liveList = !cur;
+      render();
+      if (ui.liveList) { const panel = document.querySelector('#main .live-all'); if (panel) panel.scrollIntoView({ block: 'start', behavior: 'auto' }); }
+      return;
+    }
+    if (action === 'live-move') {
+      const ok = root.FitLive.moveExercise(Number(btn.dataset.index), Number(btn.dataset.dir));
+      if (ok) haptic(8);
+      render();
+      return;
+    }
+    if (action === 'live-ss') {
+      const i = Number(btn.dataset.index);
+      const done = btn.dataset.link === '1' ? root.FitLive.linkSuperset(i) : root.FitLive.unlinkSuperset(i);
+      if (done) { haptic(8); toast(btn.dataset.link === '1' ? 'חוברו לסופרסט' : 'הסופרסט נותק'); }
+      render();
+      return;
+    }
     if (action === 'live-select-ex') {
       root.FitLive.selectExercise(Number(btn.dataset.index));
       render();
@@ -6474,7 +6522,7 @@
     if (action === 'live-hold-start') {
       if (!root.FitLive.startHold) return;
       if (root.FitLive.unlockAudio) root.FitLive.unlockAudio();
-      root.FitLive.startHold();
+      root.FitLive.startHold({ leadMs: Number(btn.dataset.lead) || 0 });
       render();
       return;
     }

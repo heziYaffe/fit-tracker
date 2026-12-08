@@ -1,5 +1,5 @@
 /* פיט — service worker */
-const CACHE = 'fit-tracker-v66';
+const CACHE = 'fit-tracker-v67';
 const ASSETS = [
   './',
   './index.html',

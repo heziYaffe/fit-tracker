@@ -53,6 +53,9 @@
         session.restTargetNotified = total ? (session.restUntil <= Date.now()) : false;
         session.restUntil = null;
       }
+      // v67: a hold that was still in its lead-in when the app closed must not tick into
+      // «running» on its own later; the timer only runs when the user started it
+      if (session && session.hold && session.hold.phase === 'ready') session.hold = null;
       return session;
     } catch (err) {
       return null;
@@ -178,9 +181,8 @@
       planSets: 0
     });
     session.currentEx = session.exercises.length - 1;
-    session.draft.weight = sug.weight;
-    session.draft.reps = st ? 0 : sug.reps;
     session.draft.secs = st ? (sug.secs || 45) : 0;
+    applyDraftForExercise(session.exercises[session.currentEx]);
     persist();
     return session.exercises[session.currentEx];
   }
@@ -215,15 +217,40 @@
     return true;
   }
 
+  // v67 prefill rule for the weight / reps / seconds boxes:
+  //  - set 2+ of an exercise in this session: the set just logged (prefillDraftFromLastSet)
+  //  - set 1 with history: the LAST logged set of the most recent earlier session
+  //    (weight, reps or hold seconds exactly as logged; reps 0 falls back to the plan)
+  //  - set 1 without history: the plan: template weight (planWeight), reps = bottom of
+  //    the range (heavier weight is meant for the low end), hold = planned seconds
+  function lastSetOfPreviousSession(name) {
+    const E_ = E();
+    const sets = E_.lastSessionSets ? E_.lastSessionSets(Store().getState(), name, null) : [];
+    return sets && sets.length ? sets[sets.length - 1] : null;
+  }
+
   function applyDraftForExercise(ex) {
     if (prefillDraftFromLastSet(ex)) return;
-    const sug = E().suggestNextSet(Store().getState(), ex.name, ex.sets, null);
     const isMax = E().isMaxReps(ex);
     const isBw = E().isBodyweightEx(ex, ex.name);
     const isSt = E().isStaticEx ? E().isStaticEx(ex, ex.name) : !!ex.static;
+    const last = lastSetOfPreviousSession(ex.name);
+    if (last) {
+      session.draft.weight = Number(last.weight) || 0;
+      if (isSt) {
+        session.draft.secs = Number(last.secs) || ex.targetSecs || 45;
+        session.draft.reps = 0;
+      } else {
+        const r = Number(last.reps) || 0;
+        session.draft.reps = r > 0 ? r : (Number(ex.repsMin) || Number(ex.targetReps) || 8);
+      }
+      return;
+    }
+    const sug = E().suggestNextSet(Store().getState(), ex.name, ex.sets, null);
     const blankSwap = !!(ex.insteadOf && (ex.targetWeight === '' || ex.targetWeight == null));
-    session.draft.weight = (ex.targetWeight != null && ex.targetWeight !== '')
-      ? ex.targetWeight
+    const planW = (!ex.insteadOf && ex.planWeight != null && ex.planWeight !== '') ? ex.planWeight : ex.targetWeight;
+    session.draft.weight = (planW != null && planW !== '')
+      ? planW
       : (blankSwap ? 0 : (isBw || isSt ? (sug.weight || 0) : sug.weight));
     if (isSt) {
       const best = E().bestHoldForExercise ? E().bestHoldForExercise(Store().getState(), ex.name) : 0;
@@ -234,7 +261,7 @@
       const best = E().bestRepsForExercise(Store().getState(), ex.name);
       session.draft.reps = best || sug.reps || 8;
     } else {
-      session.draft.reps = ex.targetReps || sug.reps;
+      session.draft.reps = Number(ex.repsMin) || ex.targetReps || sug.reps;
     }
   }
 
@@ -325,6 +352,14 @@
         for (let g = 0; g < group.length; g++) {
           if (needsMoreSets(session.exercises[group[g]])) { still = group[g]; break; }
         }
+        // v67: a superset without set targets (built on the fly) starts the next round
+        // with its first exercise instead of leaving the group after one round
+        const freeGroup = group.every(function (gi) { return !(Number(session.exercises[gi].targetSets) > 0); });
+        if (freeGroup) {
+          for (let g = 0; g < group.length; g++) {
+            if (!isParked(session.exercises[group[g]])) { still = group[g]; break; }
+          }
+        }
         if (still >= 0) {
           session.currentEx = still;
           applyDraftForExercise(session.exercises[still]);
@@ -374,7 +409,10 @@
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
-  function startHold() {
+  // v67: opts.leadMs = get-ready seconds before the clock runs (API default 3000). The
+  // buttons pass 0 for «התחל טיימר» (the clock runs the moment you tap) and 3000 for the
+  // explicit «התחל אחרי 3 שניות».
+  function startHold(opts) {
     if (!session) return null;
     unlockAudio();
     commitRest();
@@ -382,10 +420,11 @@
     if (!ex) return null;
     const isMax = E().isMaxReps(ex);
     const target = isMax ? 0 : (Number(session.draft.secs) || Number(ex.targetSecs) || 45);
+    const lead = opts && opts.leadMs != null ? Math.max(0, Number(opts.leadMs) || 0) : 3000;
     session.hold = {
-      phase: 'ready',
-      readyUntil: nowMs() + 3000,
-      startedAt: 0,
+      phase: lead > 0 ? 'ready' : 'running',
+      readyUntil: nowMs() + lead,
+      startedAt: lead > 0 ? 0 : nowMs(),
       targetSec: target,
       isMax: !!isMax,
       beeps: {}
@@ -729,6 +768,7 @@
         static: !!ex.static,
         secs: ex.sets.reduce(function (m, s) { return Math.max(m, Number(s.secs) || 0); }, 0),
         insteadOf: ex.insteadOf || '',
+        supersetId: ex.supersetId || undefined,
         skipped: !!ex.skipped,
         finishedEarly: !!ex.finishedEarly,
         notes: (function () {
@@ -927,6 +967,7 @@
         fromTemplate: true,
         originalName: name,
         planSets: Number(tex.sets) || 3,
+        planWeight: (tex.weight != null && tex.weight !== '' && Number(tex.weight) >= 0) ? Number(tex.weight) : '',
         planRepsMin: Number(tex.repsMin) || 0,
         planRepsMax: Number(tex.repsMax) || 0,
         templateExId: tex.id,
@@ -1003,17 +1044,116 @@
     return ex;
   }
 
+  function blockRange(i) {
+    const g = supersetGroup(i);
+    return [g[0], g[g.length - 1]];
+  }
+
+  function blockHasActive(r) {
+    for (let k = r[0]; k <= r[1]; k++) if (!isParked(session.exercises[k])) return true;
+    return false;
+  }
+
+  // v67: reorder the live list. A superset moves as one block; inside a superset ▲▼ swap the
+  // members. Skipped / finished-early exercises are transparent (they stay restorable).
+  // «current» follows the exercise, so «next» changes with the new order.
   function moveExercise(index, dir) {
-    if (!session) return;
-    const to = index + dir;
-    if (to < 0 || to >= session.exercises.length) return;
+    if (!session) return false;
     const arr = session.exercises;
-    const tmp = arr[index];
-    arr[index] = arr[to];
-    arr[to] = tmp;
-    if (session.currentEx === index) session.currentEx = to;
-    else if (session.currentEx === to) session.currentEx = index;
+    const n = arr.length;
+    index = Number(index);
+    if (!(index >= 0 && index < n)) return false;
+    dir = Number(dir) < 0 ? -1 : 1;
+    const cur = arr[session.currentEx] || null;
+    const r = blockRange(index);
+    const s0 = r[0], e0 = r[1];
+    let moved = false;
+    if (e0 > s0 && ((dir < 0 && index > s0) || (dir > 0 && index < e0))) {
+      const j = index + dir;
+      const tmp = arr[index]; arr[index] = arr[j]; arr[j] = tmp;
+      moved = true;
+    } else {
+      let target = null;
+      if (dir < 0) {
+        let p = s0 - 1;
+        while (p >= 0) {
+          const nb = blockRange(p);
+          if (blockHasActive(nb)) { target = nb; break; }
+          p = nb[0] - 1;
+        }
+        if (target) {
+          const blk = arr.splice(s0, e0 - s0 + 1);
+          arr.splice.apply(arr, [target[0], 0].concat(blk));
+          moved = true;
+        }
+      } else {
+        let p = e0 + 1;
+        while (p < n) {
+          const nb = blockRange(p);
+          if (blockHasActive(nb)) { target = nb; break; }
+          p = nb[1] + 1;
+        }
+        if (target) {
+          const len = e0 - s0 + 1;
+          const blk = arr.splice(s0, len);
+          arr.splice.apply(arr, [target[1] - len + 1, 0].concat(blk));
+          moved = true;
+        }
+      }
+    }
+    if (!moved) return false;
+    session.currentEx = cur ? arr.indexOf(cur) : session.currentEx;
     persist();
+    return true;
+  }
+
+  // a superset is a run of neighbouring exercises with the same supersetId; a run of one is no superset
+  function tidySupersets() {
+    const arr = session.exercises;
+    let i = 0;
+    while (i < arr.length) {
+      const sid = arr[i].supersetId;
+      if (!sid) { i++; continue; }
+      let j = i;
+      while (j + 1 < arr.length && arr[j + 1].supersetId === sid) j++;
+      if (j === i) arr[i].supersetId = '';
+      i = j + 1;
+    }
+  }
+
+  // join exercise `index` with the next one (more than two: link the next pair too)
+  function linkSuperset(index) {
+    if (!session) return false;
+    const arr = session.exercises;
+    index = Number(index);
+    const a = arr[index], b = arr[index + 1];
+    if (!a || !b) return false;
+    if (a.supersetId && a.supersetId === b.supersetId) return true;
+    const sid = a.supersetId || b.supersetId || ('ss_' + nowMs() + '_' + index);
+    const oldA = a.supersetId, oldB = b.supersetId;
+    arr.forEach(function (x) {
+      if (x.supersetId && (x.supersetId === oldA || x.supersetId === oldB)) x.supersetId = sid;
+    });
+    a.supersetId = sid;
+    b.supersetId = sid;
+    tidySupersets();
+    persist();
+    return true;
+  }
+
+  // cut the link between `index` and the next exercise; the rest of the group keeps its own id
+  function unlinkSuperset(index) {
+    if (!session) return false;
+    const arr = session.exercises;
+    index = Number(index);
+    const a = arr[index], b = arr[index + 1];
+    if (!a || !b || !a.supersetId || a.supersetId !== b.supersetId) return false;
+    const fresh = 'ss_' + nowMs() + '_u' + index;
+    const old = a.supersetId;
+    for (let k = index + 1; k < arr.length && arr[k].supersetId === old; k++) arr[k].supersetId = fresh;
+    tidySupersets();
+    persist();
+    return true;
   }
 
   function nextExercise() {
@@ -1026,6 +1166,7 @@
         const idx = group[(pos + step) % group.length];
         const partner = session.exercises[idx];
         if (needsMoreSets(partner)) return partner;
+        if (!isParked(partner) && !(Number(partner.targetSets) > 0)) return partner;
       }
       const after = group[group.length - 1] + 1;
       for (let k = after; k < session.exercises.length; k++) {
@@ -1315,6 +1456,8 @@
     unswapExercise: unswapExercise,
     editSessionTarget: editSessionTarget,
     startHold: startHold,
+    linkSuperset: linkSuperset,
+    unlinkSuperset: unlinkSuperset,
     stopHold: stopHold,
     cancelHold: cancelHold,
     holdState: holdState,
