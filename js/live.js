@@ -347,7 +347,6 @@
         applyDraftForExercise(session.exercises[nextIdx]);
         advanced = true;
       } else {
-        startRest();
         let still = -1;
         for (let g = 0; g < group.length; g++) {
           if (needsMoreSets(session.exercises[group[g]])) { still = group[g]; break; }
@@ -361,6 +360,7 @@
           }
         }
         if (still >= 0) {
+          startRest(); // v68: between rounds of the same superset
           session.currentEx = still;
           applyDraftForExercise(session.exercises[still]);
           advanced = true;
@@ -374,8 +374,10 @@
         }
       }
     } else {
-      startRest();
       const targetSets = Number(ex.targetSets) || 0;
+      // v68: the rest stopwatch runs between sets of an exercise; a new exercise waits for the user
+      const finishedEx = !!(targetSets && ex.sets.length >= targetSets && loggedIndex + 1 < session.exercises.length);
+      if (!finishedEx) startRest();
       if (targetSets && ex.sets.length >= targetSets) {
         const next = loggedIndex + 1;
         if (next < session.exercises.length) {
@@ -625,10 +627,21 @@
     if (isPageHidden()) return false;
     session.restTargetNotified = true;
     persist();
-    beep();
-    vibrate();
+    const mode = restAlertMode();
+    if (mode === 'sound' || mode === 'both') beep();
+    if (mode === 'vibrate' || mode === 'both') vibrate();
     if (tickFn) tickFn({ type: 'rest-target', elapsed: restElapsedSec(), target: target });
     return true;
+  }
+
+  // v68: «התראת מנוחה» in Settings: vibrate | sound | both | off (default both)
+  function restAlertMode() {
+    try {
+      const st = Store() && Store().getState && Store().getState();
+      const m = st && st.settings ? st.settings.restAlert : '';
+      if (m === 'vibrate' || m === 'sound' || m === 'both' || m === 'off') return m;
+    } catch (err) { /* ignore */ }
+    return 'both';
   }
 
   function restRemaining() {
@@ -1400,7 +1413,94 @@
     return ex;
   }
 
+  // v68: fix or remove any logged set. PR flags are re-evaluated against history and
+  // the next-set prefill follows the (new) last set.
+  function refreshSetFlags(ex) {
+    ex.sets.forEach(function (row) {
+      const pr = E().setIsPR(Store().getState(), ex.name, row.weight, row.reps, null, row.secs);
+      row.pr = !!pr.isPR;
+      row.prTypes = pr.types || [];
+      if (pr.baseline) row.baseline = true; else delete row.baseline;
+    });
+  }
+  function afterSetChange(exIndex) {
+    const ex = session.exercises[exIndex];
+    refreshSetFlags(ex);
+    if (exIndex === session.currentEx) applyDraftForExercise(ex);
+    persist();
+  }
+  function editSet(exIndex, setIndex, patch) {
+    if (!session) return null;
+    const ex = session.exercises[Number(exIndex)];
+    const row = ex && ex.sets[Number(setIndex)];
+    if (!row) return null;
+    patch = patch || {};
+    const isSt = E().isStaticEx ? E().isStaticEx(ex, ex.name) : !!ex.static;
+    const w = patch.weight != null && patch.weight !== '' ? Math.max(0, Number(patch.weight) || 0) : row.weight;
+    const r = isSt ? 0 : (patch.reps != null && patch.reps !== '' ? Math.max(0, Math.round(Number(patch.reps) || 0)) : row.reps);
+    const sc = isSt ? (patch.secs != null && patch.secs !== '' ? Math.max(0, Math.round(Number(patch.secs) || 0)) : row.secs) : 0;
+    if (isSt ? sc <= 0 : (w <= 0 && r <= 0)) return null;
+    row.weight = w; row.reps = r; row.secs = sc;
+    row.edited = true;
+    afterSetChange(Number(exIndex));
+    return row;
+  }
+  function deleteSet(exIndex, setIndex) {
+    if (!session) return null;
+    exIndex = Number(exIndex); setIndex = Number(setIndex);
+    const ex = session.exercises[exIndex];
+    if (!ex || !ex.sets[setIndex]) return null;
+    const removed = ex.sets.splice(setIndex, 1)[0];
+    const rf = session.restFor;
+    if (rf && rf.exIndex === exIndex) {
+      if (rf.setIndex === setIndex) clearRestClock();
+      else if (rf.setIndex > setIndex) rf.setIndex -= 1;
+    }
+    afterSetChange(exIndex);
+    return removed;
+  }
+
+  // v68: «תמיד» — the swap also goes into the saved program, so the next session uses it
+  function canSwapAlways() {
+    if (!session || !session.templateId || !Store().getTemplate) return false;
+    return !!Store().getTemplate(session.templateId);
+  }
+  function swapExerciseAlways(index, rawName) {
+    const idx = index == null ? (session ? session.currentEx : 0) : Number(index);
+    const before = session && session.exercises[idx] ? (session.exercises[idx].originalName || session.exercises[idx].name) : '';
+    const exBefore = session && session.exercises[idx];
+    const texId = exBefore && exBefore.templateExId;
+    const res = swapExercise(idx, rawName);
+    if (!res || !res.ok || res.same || !canSwapAlways()) return Object.assign({ template: false }, res || {});
+    const ex = res.exercise;
+    const tpl = Store().getTemplate(session.templateId);
+    const exs = (tpl.exercises || []).map(function (t) { return Object.assign({}, t); });
+    let hit = texId ? exs.findIndex(function (t) { return t.id === texId; }) : -1;
+    if (hit < 0) hit = exs.findIndex(function (t) { return E().foldName(t.name) === E().foldName(before); });
+    if (hit < 0) return Object.assign({ template: false }, res);
+    exs[hit].name = ex.name;
+    exs[hit].bodyweight = !!ex.bodyweight;
+    exs[hit].static = !!ex.static;
+    Store().updateTemplate(session.templateId, { exercises: exs });
+    // the session now matches the program: no «במקום» and no «update template?» prompt
+    ex.originalName = ex.name;
+    ex.insteadOf = '';
+    delete ex.originalPlan;
+    if (session.templateSnapshot && session.templateSnapshot.exercises && session.templateSnapshot.exercises[hit]) {
+      session.templateSnapshot.exercises[hit].name = ex.name;
+      session.templateSnapshot.exercises[hit].bodyweight = !!ex.bodyweight;
+      session.templateSnapshot.exercises[hit].static = !!ex.static;
+    }
+    persist();
+    return Object.assign({ template: true }, res);
+  }
+
   const FitLive = {
+    editSet: editSet,
+    deleteSet: deleteSet,
+    restAlertMode: restAlertMode,
+    canSwapAlways: canSwapAlways,
+    swapExerciseAlways: swapExerciseAlways,
     getSession: getSession,
     restore: restore,
     start: start,

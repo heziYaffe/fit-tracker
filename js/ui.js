@@ -832,7 +832,7 @@
     const consPct = cons && cons.hasData ? cons.combined : 0;
     const week = weekWorkoutStats(s, info.day);
 
-    const rings = '<div class="home-rings" aria-label="מדדי היום">' +
+    const rings = '<p class="kicker home-below-kicker">התאוששות ושינה</p><div class="home-rings" aria-label="מדדי היום">' +
       scoreRing({
         compact: true, label: 'שינה', action: 'open-whoop-ring', kind: 'sleep',
         empty: !hasSleep, pct: sleepP != null ? Number(sleepP) / 100 : (sleepHrs != null ? Math.min(1, sleepHrs / 8) : 0),
@@ -856,26 +856,6 @@
         empty: !(cons && cons.hasData), pct: consPct,
         value: (cons && cons.hasData) ? esc(Math.round(cons.combined * 100) + '%') : '—',
         color: ringColorFor('consistency', consPct, !(cons && cons.hasData))
-      }) +
-      scoreRing({
-        compact: true, label: cTarget ? 'תזונה' : 'חלבון', action: 'open-fit-ring', kind: 'nutrition',
-        empty: nutEmpty, pct: nutPct,
-        value: nutEmpty ? '—' : esc(nutVal),
-        color: ringColorFor('nutrition', nutPct, nutEmpty)
-      }) +
-      scoreRing({
-        compact: true, label: 'מים', action: 'open-fit-ring', kind: 'water',
-        empty: !water, pct: waterPct,
-        // v56: «250 מ״ל» under a liter (was «0.3»), «1.5 ל׳» above
-        value: water ? (Number(water) < 1000 ? esc(String(Math.round(Number(water)))) + '<small class="ring-unit">מ״ל</small>'
-          : esc(E.formatLiters ? E.formatLiters(water) : String(water)) + '<small class="ring-unit">ל׳</small>') : '—',
-        color: ringColorFor('water', waterPct, !water)
-      }) +
-      scoreRing({
-        compact: true, label: 'אימון', action: 'open-fit-ring', kind: 'workout',
-        empty: !week.done, pct: week.pct,
-        value: week.done ? esc(week.done + '/' + week.target) : '—',
-        color: ringColorFor('workout', week.pct, !week.done)
       }) +
       '</div>';
 
@@ -1118,7 +1098,7 @@
     }
 
     const rows = [];
-    if (!workouts.length) {
+    if (false && !workouts.length) {
       rows.push('<div class="today-row"><div class="today-ico">🏋️</div><div>' +
         '<div class="label">אימון</div>' +
         '<div class="value muted">עדיין לא תועד אימון ביום הזה</div></div>' +
@@ -1134,7 +1114,7 @@
         '<button type="button" class="btn tiny" data-action="bump-protein" data-date="' + day + '" data-delta="50">+50</button>' +
         '</div></div>');
     }
-    if (water < wTarget) {
+    if (false && water < wTarget) {
       const wl = waterLabel(water, wTarget, s);
       rows.push('<div class="today-row"><div class="today-ico water-ico-wrap">' + waterIcon(vesselOf(s).kind) + '</div><div>' +
         '<div class="label">מים</div>' +
@@ -1142,12 +1122,12 @@
         ' <span class="unit">' + esc(wl.units) + '</span></div></div>' +
         '<div class="today-side"><button type="button" class="btn tiny" data-action="bump-water" data-date="' + day + '" data-delta="1">+1</button></div></div>');
     }
-    if (cTarget && calories < cTarget) {
+    if (false && cTarget && calories < cTarget) {
       rows.push('<div class="today-row"><div class="today-ico">🔥</div><div><div class="label">קלוריות</div>' +
         '<div class="value">' + ltr(calories + ' / ' + cTarget) + ' <span class="unit">קק״ל</span></div></div>' +
         '<button type="button" class="btn tiny" data-action="tab" data-tab="nutrition">תיעוד</button></div>');
     }
-    const dayMenu = Store.getDayMenu(day) || (Store.autoApplyMenu ? Store.autoApplyMenu(day) : null);
+    const dayMenu = s.settings.menuOff ? null : (Store.getDayMenu(day) || (Store.autoApplyMenu ? Store.autoApplyMenu(day) : null));
     if (dayMenu && dayMenu.meals && dayMenu.meals.length) {
       const eaten = dayMenu.meals.filter(function (m) { return m.status === 'eaten' || m.status === 'replaced'; }).length;
       if (eaten < dayMenu.meals.length) {
@@ -1169,7 +1149,7 @@
     const todayCard = rows.length
       ? ('<section class="card today-card"><h2>היום שלי</h2>' + rows.join('') + '</section>')
       : (info.isToday
-        ? '<section class="card today-card done"><h2>היום שלי</h2><p class="hp-legend">הכול מעודכן להיום.</p></section>'
+        ? ''
         : '');
 
     const liveOpen = !!(root.FitLive && root.FitLive.getSession && root.FitLive.getSession());
@@ -1188,15 +1168,64 @@
       (greet.line ? '<p class="home-line">' + esc(greet.line) + '</p>' : '') +
       '</div>';
 
+    // v68: layered home. Above the fold: today's nutrition + water vs target, workouts this
+    // week and quick actions. Below (scroll): Whoop rings/insight and the avatar.
     return install + emptyDemoCta() +
-      (root.FitAvatar && root.FitAvatar.homeHero ? root.FitAvatar.homeHero(s, hello) : hello) +
-      renderDatePill(info) +
+      '<div class="home-top">' + hello + renderDatePill(info) +
+      renderHomeToday(s, info, smartBtn) + '</div>' +
       renderMilestoneCard(s) +
       renderProfileCard(s) +
-      smartBtn +
-      renderHomeDashboard(s, info, cons) +
       todayCard +
+      '<div class="home-below">' +
+      renderHomeDashboard(s, info, cons) +
+      (root.FitAvatar && root.FitAvatar.homeHero ? root.FitAvatar.homeHero(s, '<p class="kicker av-hero-kicker">הדמות שלי</p>') : '') +
+      '</div>' +
       renderWeeklyCard(s);
+  }
+
+  function renderHomeToday(s, info, smartBtn) {
+    const day = info.day;
+    const T = E.nutritionTargets ? E.nutritionTargets(s) : { protein: E.proteinTarget(s), carbs: 0, fat: 0 };
+    const cTarget = E.calorieTarget(s);
+    const pTarget = E.proteinTarget(s);
+    const wTarget = E.waterTarget(s);
+    const nut = E.nutritionOn(s, day) || {};
+    const cal = Math.round(Number(nut.calories) || 0);
+    const pro = Math.round(Number(nut.protein) || 0);
+    const carbs = Math.round(Number(nut.carbs) || 0);
+    const fat = Math.round(Number(nut.fat) || 0);
+    const water = Number(nut.water) || 0;
+    const week = weekWorkoutStats(s, day);
+    const pctW = function (v, t) { return t > 0 ? Math.max(0, Math.min(100, v / t * 100)) : 0; };
+    const bar = function (cls, label, v, t, unit) {
+      return '<div class="ht-bar ' + cls + '"><div class="ht-bar-head"><span>' + label + '</span><span class="ht-num">' + ltr(v + (t ? ' / ' + Math.round(t) : '')) + ' ' + unit + '</span></div>' +
+        '<div class="ht-track"><i style="width:' + pctW(v, t).toFixed(1) + '%"></i></div></div>';
+    };
+    const wl = waterLabel(water, wTarget, s);
+    const dots = [];
+    for (let i = 0; i < Math.max(week.target, week.done); i++) dots.push('<i class="' + (i < week.done ? 'on' : '') + '"></i>');
+    return '<section class="card home-today" aria-label="היום שלי">' +
+      '<div class="ht-grid">' +
+      '<button type="button" class="ht-tile ht-nut" data-action="tab" data-tab="nutrition">' +
+      '<span class="kicker">תזונה</span>' +
+      '<span class="ht-big">' + ltr(String(cal)) + '</span><span class="ht-unit">' + (cTarget ? 'מתוך ' + cTarget + ' ' : '') + 'קק״ל</span>' +
+      '<span class="ht-track"><i style="width:' + pctW(cal, cTarget).toFixed(1) + '%"></i></span></button>' +
+      '<div class="ht-tile ht-water"><span class="kicker">מים</span>' +
+      '<span class="ht-big">' + (water < 1000 ? Math.round(water) + '<small> מ״ל</small>' : esc(E.formatLiters ? E.formatLiters(water) : String(Math.round(water / 100) / 10)) + '<small> ל׳</small>') + '</span>' +
+      '<span class="ht-unit">מתוך ' + esc(E.formatLiters ? E.formatLiters(wTarget) : String(Math.round(wTarget / 100) / 10)) + ' ל׳</span>' +
+      '<span class="ht-track"><i style="width:' + pctW(water, wTarget).toFixed(1) + '%"></i></span></div>' +
+      '<button type="button" class="ht-tile ht-week" data-action="tab" data-tab="workouts">' +
+      '<span class="kicker">אימונים</span>' +
+      '<span class="ht-big">' + week.done + '</span><span class="ht-unit">מתוך ' + week.target + ' בשבוע</span>' +
+      '<span class="ht-dots">' + dots.join('') + '</span></button>' +
+      '</div>' +
+      '<div class="ht-macros">' +
+      bar('p', 'חלבון', pro, pTarget, 'ג׳') + bar('c', 'פחמימות', carbs, T.carbs, 'ג׳') + bar('f', 'שומן', fat, T.fat, 'ג׳') +
+      '</div>' +
+      '<div class="ht-actions">' + smartBtn +
+      '<button type="button" class="btn ht-act" data-action="home-log-food">🍽️ תיעוד אוכל</button>' +
+      '<button type="button" class="btn ht-act" data-action="bump-water" data-date="' + day + '" data-delta="1">💧 + ' + esc(vesselOf(s).label) + '</button>' +
+      '</div></section>';
   }
 
   function renderMilestoneCard(s) {
@@ -1370,6 +1399,19 @@
     if (!row) return '';
     return '<button type="button" class="icon-btn ql-lib-edit" data-action="edit-food" data-id="' + esc(row.id) + '" aria-label="עריכת ' + esc(name || row.name) + '">✎</button>';
   }
+  function savedMealsHtml(date) {
+    const list = Store.listSavedMeals ? Store.listSavedMeals() : [];
+    if (!list.length) return '';
+    const manage = !!ui.smManage;
+    return '<div class="field ql-saved"><span class="kicker">ארוחות קבועות · לחיצה מוסיפה הכול' +
+      ' <button type="button" class="linkish sm-manage" data-action="sm-manage">' + (manage ? 'סיום' : 'ניהול') + '</button></span><div class="food-chips">' +
+      list.map(function (m) {
+        const kc = m.items.reduce(function (a, it) { return a + (Number(it.calories) || 0); }, 0);
+        return '<span class="food-chip-wrap">' +
+          '<button type="button" class="chip food-chip sm-chip" data-action="sm-log" data-id="' + esc(m.id) + '" data-date="' + date + '">⭐ ' + esc(m.name) + ' <span>' + Math.round(kc) + '</span></button>' +
+          (manage ? '<button type="button" class="icon-btn sm-del" data-action="sm-del" data-id="' + esc(m.id) + '" aria-label="מחיקת ' + esc(m.name) + '">×</button>' : '') + '</span>';
+      }).join('') + '</div></div>';
+  }
   function qlSuggestHtml(q, date) {
     const F = root.FitFood;
     const items = q.items || [];
@@ -1377,10 +1419,11 @@
     ui.qlSugg = [];
     const push = function (src, item) { ui.qlSugg.push({ src: src, item: item }); return ui.qlSugg.length - 1; };
     if (!String(q.text || '').trim()) {
-      if (items.length || !Store.pastPicks) return '';
-      const picks = Store.pastPicks('', 8);
-      if (!picks.length) return '';
-      return '<div class="field ql-past"><span class="kicker">נבחרו בעבר · לחיצה מוסיפה ליומן</span><div class="food-chips">' +
+      if (items.length) return '';
+      const saved = savedMealsHtml(date);
+      const picks = Store.pastPicks ? Store.pastPicks('', 8) : [];
+      if (!picks.length) return saved;
+      return saved + '<div class="field ql-past"><span class="kicker">נבחרו בעבר · לחיצה מוסיפה ליומן</span><div class="food-chips">' +
         picks.map(function (pk) {
           const k = push(pk.kind, pk.item);
           return '<span class="food-chip-wrap">' +
@@ -1471,7 +1514,8 @@
       (items.length ? '<button type="button" class="btn" data-action="ql-clear">ניקוי</button>' : '') + '</div>' +
       (rows ? '<p class="ql-understood">' + (ok.length ? 'זה מה שהבנתי · אפשר לתקן גרמים לפני שמוסיפים' : 'לא הבנתי את זה עדיין') + '</p><div class="ql-list">' + rows + '</div>' : '') +
       (ok.length ? '<p class="ql-total">סה״כ: ' + esc(macroLine(tot)) + '</p>' +
-        '<button type="button" class="btn primary wide" data-action="ql-add" data-date="' + date + '">הוספה ליומן</button>' : '') +
+        '<button type="button" class="btn primary wide" data-action="ql-add" data-date="' + date + '">הוספה ליומן</button>' +
+        '<button type="button" class="linkish sm-save-ql" data-action="sm-save" data-src="ql">⭐ שמירה כארוחה קבועה</button>' : '') +
       '<p class="hp-legend">ערכים: USDA FoodData Central, תוויות יצרן ו-Open Food Facts.</p>' +
       '</section>';
   }
@@ -1479,7 +1523,13 @@
   function renderFoodLogList(date) {
     const rows = Store.listFoodLog ? Store.listFoodLog(date) : [];
     const adj = Store.nutritionAdjust ? Store.nutritionAdjust(date) : null;
-    if (!rows.length && !adj) return '';
+    let copyBtn = '';
+    if (!rows.length) {
+      const prev = E.addDays(date, -1);
+      const n = Store.listFoodLog ? Store.listFoodLog(prev).length : 0;
+      copyBtn = n ? '<div class="copy-prev"><button type="button" class="btn tiny" data-action="copy-yesterday" data-date="' + date + '">↺ העתק מאתמול · ' + n + ' פריטים</button></div>' : '';
+      if (!adj) return copyBtn;
+    }
     const tot = root.FitFood ? root.FitFood.totals(rows) : null;
     // v56: amounts typed by hand (or from before the food log) are shown as
     // their own line, so the day total always adds up and can be cleared
@@ -1487,8 +1537,9 @@
     const adjHtml = adj ? '<div class="ql-item nut-adj"><div class="ql-name">הוזן ידנית</div>' +
       '<div class="ql-macros">' + esc([adj.calories ? sign(adj.calories, ' קק״ל') : '', adj.protein ? sign(adj.protein, ' חל׳') : '', adj.carbs ? sign(adj.carbs, ' פחמ׳') : '', adj.fat ? sign(adj.fat, ' שומן') : ''].filter(Boolean).join(' · ')) + '</div>' +
       '<div class="ql-ctl"><button type="button" class="linkish" data-action="nut-adj-clear" data-date="' + date + '">איפוס</button></div></div>' : '';
-    return '<section class="card"><div class="section-title" style="margin-top:0"><h2>נרשם ' + (date === E.todayISO() ? 'היום' : 'ביום הזה') + '</h2>' +
+    return copyBtn + '<section class="card"><div class="section-title" style="margin-top:0"><h2>נרשם ' + (date === E.todayISO() ? 'היום' : 'ביום הזה') + '</h2>' +
       (tot ? '<span class="kicker">' + esc(Math.round(tot.calories) + ' קק״ל · ' + Math.round(tot.protein) + ' חל׳') + '</span>' : '') + '</div>' +
+      (rows.length ? '<button type="button" class="linkish sm-save-log" data-action="sm-save" data-src="log" data-date="' + date + '">⭐ שמירה כארוחה קבועה</button>' : '') +
       rows.map(function (r) {
         // v52: the grams of a logged food can be fixed in place
         const g = Number(r.grams) || 0;
@@ -2192,8 +2243,9 @@
     const wLab = waterLabel(currentMl, wTarget, s);
 
     // v58: with a menu for the day, its meals (and their actions) lead the page
-    const mealsHtml = renderTodayMeals(date);
-    const menuFirst = !!Store.getDayMenu(date);
+    const menuOff = !!s.settings.menuOff;
+    const mealsHtml = menuOff ? '' : renderTodayMeals(date);
+    const menuFirst = !menuOff && !!Store.getDayMenu(date);
 
     return pageHead('<h1>תזונה</h1>') +
       '<div class="day-nav">' +
@@ -2202,11 +2254,12 @@
       '<button type="button" class="btn" data-action="shift-day" data-delta="1" aria-label="היום הבא" ' + (isToday ? 'disabled' : '') + '>←</button>' +
       '</div>' +
       renderNutritionSummary(date) +
-      menuFirstRunCta(date) +
+      (menuOff ? '' : menuFirstRunCta(date)) +
       (menuFirst ? mealsHtml : '') +
       renderQuickLog(date) +
       renderFoodLogList(date) +
       (menuFirst ? '' : mealsHtml) +
+      menuToggleRow(date, menuOff) +
       '<section class="card">' +
       '<div class="metric"><div class="today-ico water-ico-wrap">' + waterIcon(vessel.kind) + '</div><div><span class="label kicker">מים</span><div><span class="big">' + ltr(wLab.progress) + '</span></div>' +
       '<div class="unit">' + esc(wLab.units) + ' · ' + vessel.ml + ' מ״ל ל' + vessel.label + '</div></div></div>' +
@@ -3271,6 +3324,14 @@
       renderTargetRows(s) +
       '<div class="setting"><div class="grow"><div>יעד מנוחה</div><div class="desc">צפצוף אחרי זמן זה אם לא הוגדרה מנוחה לתרגיל. הטיימר ממשיך לרוץ.</div></div>' +
       '<input type="number" min="15" step="15" inputmode="numeric" data-action="setting" data-key="restTargetSec" value="' + (Number(set.restTargetSec) || (C.REST_DEFAULT_SEC || 90)) + '" style="width:90px" /></div>' +
+      (function () {
+        const cur = ['vibrate', 'sound', 'both', 'off'].indexOf(set.restAlert) >= 0 ? set.restAlert : 'both';
+        return '<div class="setting rest-alert-setting"><div class="grow"><div>התראת מנוחה</div><div class="desc">מה קורה כשהמנוחה מגיעה ליעד (הסטופר ממשיך לספור)</div></div></div>' +
+          '<div class="chips rest-alert-chips" role="group" aria-label="התראת מנוחה">' +
+          [['vibrate', 'רטט'], ['sound', 'צליל'], ['both', 'שניהם'], ['off', 'כבוי']].map(function (o) {
+            return '<button type="button" class="chip' + (cur === o[0] ? ' active' : '') + '" data-action="rest-alert" data-mode="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>';
+          }).join('') + '</div>';
+      }()) +
       '</section>' +
       renderWaterSettings(s) +
       '<section class="card">' +
@@ -3666,12 +3727,19 @@
   }
 
   // v52: no menu yet → the way in sits above the fold, not under the logger
-  function menuFirstRunCta(date) {
-    if (date !== E.todayISO() || !MCx() || Store.isDemoMode()) return '';
-    if ((Store.listMenus() || []).length || Store.getDayMenu(date)) return '';
-    return '<section class="card mc-cta"><div class="mc-cta-text"><strong>עוד אין לך תפריט</strong>' +
-      '<span>ספר לי בצ׳אט מה אתה אוהב, ונבנה תפריט לכל השבוע.</span></div>' +
-      '<button type="button" class="btn primary" data-action="mc-open">✨ בונים בצ׳אט</button></section>';
+  // v68: the daily menu is optional — without one there is no big empty section
+  function menuFirstRunCta(date) { return ''; }
+  function menuToggleRow(date, menuOff) {
+    const has = (Store.listMenus() || []).length || Store.getDayMenu(date);
+    if (menuOff) {
+      return '<div class="menu-opt"><span>תפריט יומי כבוי · רושמים חופשי</span>' +
+        '<button type="button" class="btn tiny" data-action="menu-on">הפעלת תפריט</button></div>';
+    }
+    if (!has) {
+      return '<div class="menu-opt"><span>רוצה תפריט יומי מוכן?</span>' +
+        (MCx() ? '<button type="button" class="btn tiny" data-action="mc-open">✨ בניית תפריט</button>' : '') + '</div>';
+    }
+    return '<div class="menu-opt"><span>מעדיף לרשום חופשי?</span><button type="button" class="linkish" data-action="menu-off">הסתרת התפריט</button></div>';
   }
 
 
@@ -3918,8 +3986,8 @@
     const header = '<div class="section-title" id="today-menu"><h2>תפריט היום</h2>' +
       '<button type="button" class="linkish" data-action="mc-open">✨ ' + (menus.length ? 'שינוי בצ׳אט' : 'בונים בצ׳אט') + '</button></div>';
     if (!day) {
-      if (!menus.length && menuFirstRunCta(date)) return '';
-      return header + (menus.length ? renderMenuList() : '<div class="empty card"><p>אין תפריט ליום הזה.</p></div>');
+      if (!menus.length) return '';
+      return header + renderMenuList();
     }
     const eaten = (day.meals || []).filter(function (m) { return m.status === 'eaten' || m.status === 'replaced'; }).length;
     const total = (day.meals || []).length;
@@ -4401,7 +4469,12 @@
     return '<div class="sheet" role="dialog" aria-label="החלפת תרגיל"><div class="sheet-handle"></div>' +
       '<div class="sheet-head"><h2>החלפה באימון הזה</h2>' +
       '<button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
-      '<p class="hp-legend">התוכנית נשארת כמו שהיא. מחליפים את «' + esc(original) + '» רק באימון הנוכחי.</p>' +
+      (L.canSwapAlways && L.canSwapAlways()
+        ? ('<div class="swap-scope" role="group" aria-label="היקף ההחלפה">' +
+          '<button type="button" class="chip' + (ui.swapScope === 'always' ? '' : ' active') + '" data-action="swap-scope" data-scope="today" aria-pressed="' + (ui.swapScope !== 'always') + '">רק להיום</button>' +
+          '<button type="button" class="chip' + (ui.swapScope === 'always' ? ' active' : '') + '" data-action="swap-scope" data-scope="always" aria-pressed="' + (ui.swapScope === 'always') + '">תמיד</button></div>' +
+          '<p class="hp-legend">' + (ui.swapScope === 'always' ? 'מחליפים את «' + esc(original) + '» גם בתוכנית, לכל האימונים הבאים.' : 'התוכנית נשארת כמו שהיא. מחליפים את «' + esc(original) + '» רק באימון הנוכחי.') + '</p>')
+        : '<p class="hp-legend">מחליפים את «' + esc(original) + '» באימון הנוכחי.</p>') +
       '<label class="field"><span>חיפוש או שם חדש</span>' +
       '<input type="text" id="swap-query" value="' + esc(q) + '" placeholder="למשל לחיצה במכונה" autocomplete="off" /></label>' +
       (isNew ? '<button type="button" class="btn primary wide" data-action="create-swap-ex">הוספת «' + esc(canonical) + '» לספרייה</button>' : '') +
@@ -4410,6 +4483,36 @@
       '<div class="section-title"><h2>ספרייה</h2></div><div class="list">' +
       (rest.length ? rest.map(function (n) { return item(n); }).join('') : '<p class="hp-legend">אין תרגילים מתאימים.</p>') +
       '</div></div>';
+  }
+
+  function renderSaveMealSheet() {
+    const p = (ui.modal && ui.modal.props) || {};
+    const items = p.src === 'ql' ? (qlState().items || []).filter(function (it) { return !it.unmatched; }) : (Store.listFoodLog(p.date) || []);
+    const rows = items.map(function (it, i) {
+      return '<label class="sm-row"><input type="checkbox" data-sm-pick="' + i + '" checked /> <span>' + esc(it.label || it.name) + '</span><span class="kicker">' + Math.round(it.calories || 0) + ' קק״ל</span></label>';
+    }).join('');
+    return '<div class="sheet" role="dialog" aria-label="ארוחה קבועה"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>שמירה כארוחה קבועה</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<label class="field"><span>שם</span><input type="text" id="sm-name" maxlength="40" placeholder="למשל: הבוקר שלי" autocomplete="off" /></label>' +
+      '<div class="sm-list">' + rows + '</div>' +
+      '<button type="button" class="btn primary wide" data-action="sm-save-go">שמירה</button></div>';
+  }
+  function renderLiveSetSheet() {
+    const p = (ui.modal && ui.modal.props) || {};
+    const sess = root.FitLive && root.FitLive.getSession();
+    const ex = sess && sess.exercises[Number(p.ex)];
+    const row = ex && ex.sets[Number(p.set)];
+    if (!row) return '<div class="sheet"><p>הסט לא נמצא</p><button type="button" class="btn" data-action="close">סגירה</button></div>';
+    const st = isStaticEx(ex, ex.name);
+    return '<div class="sheet live-set-sheet" role="dialog" aria-label="עריכת סט"><div class="sheet-handle"></div>' +
+      '<div class="sheet-head"><h2>' + esc(ex.name) + ' · סט ' + (Number(p.set) + 1) + '</h2><button type="button" class="btn ghost" data-action="close">סגירה</button></div>' +
+      '<div class="set-edit-row">' +
+      '<label class="field"><span>' + (isBwEx(ex, ex.name) ? 'תוספת משקל (ק״ג)' : 'משקל (ק״ג)') + '</span><input type="number" id="se-weight" min="0" step="0.5" inputmode="decimal" value="' + esc(row.weight) + '" /></label>' +
+      (st ? '<label class="field"><span>שניות</span><input type="number" id="se-secs" min="1" inputmode="numeric" value="' + esc(row.secs) + '" /></label>'
+        : '<label class="field"><span>חזרות</span><input type="number" id="se-reps" min="0" inputmode="numeric" value="' + esc(row.reps) + '" /></label>') +
+      '</div>' +
+      '<div class="live-actions"><button type="button" class="btn primary" data-action="live-set-save">שמירה</button>' +
+      '<button type="button" class="btn danger" data-action="live-set-del">מחיקת הסט</button></div></div>';
   }
 
   function renderOverlay() {
@@ -4448,6 +4551,8 @@
     else if (type === 'fit-detail') overlay.innerHTML = renderFitDetailSheet();
     else if (type === 'metric-info') overlay.innerHTML = renderMetricInfoSheet();
     else if (type === 'live-swap') overlay.innerHTML = renderSwapExerciseSheet();
+    else if (type === 'save-meal') overlay.innerHTML = renderSaveMealSheet();
+    else if (type === 'live-set') overlay.innerHTML = renderLiveSetSheet();
     else overlay.innerHTML = '';
     bindSheetDrag(overlay);
     if (type === 'cardio-log') startCardioClock();
@@ -4831,7 +4936,7 @@
     const restBar = restOn
       ? '<div class="rest-banner rest-up' + (restTarget && restElapsed >= restTarget ? ' over-target' : '') + '" id="rest-banner">' +
         '<div class="rest-meta"><div class="rest-label">מנוחה</div>' +
-        '<div class="rest-sub" id="rest-sub">' + (restTarget ? ('יעד ' + formatSecs(restTarget)) : 'נספר עד הסט הבא') + '</div></div>' +
+        '<div class="rest-sub" id="rest-sub">' + (restTarget ? ((restElapsed >= restTarget ? '✓ הגיע היעד · ' : '') + 'יעד ' + formatSecs(restTarget)) : 'נספר עד הסט הבא') + '</div></div>' +
         '<div class="rest-count" id="rest-count">' + restClock + '</div>' +
         '<button type="button" class="btn" data-action="skip-rest">עצירה</button></div>'
       : '';
@@ -4872,7 +4977,10 @@
         html += '<div class="live-row' + (parked ? ' parked' : '') + '"><button type="button" class="list-item' + (i === sess.currentEx ? ' on' : '') + (parked ? ' skipped' : '') + (ssHead || ssPrev ? ' ss' : '') + '" data-action="live-select-ex" data-index="' + i + '">' +
           '<div class="title">' + (i + 1) + '. ' + esc(item.name) + ' ' + staticBadge(item, item.name) + ' ' + maxBadge(item) + ' ' + bwBadge(item, item.name) +
           (parked ? ' · <span class="badge-skip">' + (item.skipped ? 'דולג' : 'סיום מוקדם') + '</span>' : (target ? ' · ' + done + '/' + target : '')) + '</div>' +
-          '<div class="sub">' + esc(sets) + '</div></button>' + tools + '</div>';
+          '<div class="sub">' + esc(sets) + '</div></button>' +
+          (item.sets.length ? '<div class="live-row-sets">' + item.sets.map(function (st, si) {
+            return '<button type="button" class="chip set-chip" data-action="live-set-edit" data-ex="' + i + '" data-set="' + si + '">' + (si + 1) + ': ' + esc(setShort(st, item)) + (st.pr ? ' ⭐' : '') + '</button>';
+          }).join('') + '</div>' : '') + tools + '</div>';
         if ((ssHead || ssPrev) && !ssNext) html += '</div>';
       });
       return html;
@@ -4922,7 +5030,8 @@
           '<label class="set-rest">מנוחה <input type="number" min="0" step="5" inputmode="numeric" data-set-rest="1" data-ex="' +
           sess.currentEx + '" data-set="' + i + '" value="' + esc(restVal) + '" /> שנ׳</label>'
         );
-        return '<li class="done"><span>סט ' + (i + 1) + '</span><span>' + setShort(s, ex) + (s.pr ? ' ⭐' : '') + restEdit + '</span></li>';
+        return '<li class="done"><button type="button" class="set-edit-btn" data-action="live-set-edit" data-ex="' + sess.currentEx + '" data-set="' + i + '" aria-label="עריכת סט ' + (i + 1) + '">' +
+          '<span>סט ' + (i + 1) + '</span><span>' + setShort(s, ex) + (s.pr ? ' ⭐' : '') + ' <i class="set-edit-ico" aria-hidden="true">✎</i></span></button>' + restEdit + '</li>';
       }).join('')) +
       '</ul>' : '';
 
@@ -5998,6 +6107,7 @@
       const ex = sess.exercises[idx];
       if (ex && ex.sets && ex.sets.length) { toast('אפשר להחליף רק לפני שמתעדים סטים'); return; }
       ui.swapQuery = '';
+      ui.swapScope = 'today';
       openModal('live-swap', { index: idx });
       return;
     }
@@ -6014,13 +6124,14 @@
     if (action === 'pick-swap-ex' || action === 'create-swap-ex') {
       const idx = ui.modal && ui.modal.props ? Number(ui.modal.props.index) : (root.FitLive.getSession() || {}).currentEx;
       const name = action === 'create-swap-ex' ? (ui.swapQuery || '') : btn.dataset.name;
-      const res = root.FitLive.swapExercise(idx, name);
+      const always = ui.swapScope === 'always' && root.FitLive.canSwapAlways && root.FitLive.canSwapAlways();
+      const res = always ? root.FitLive.swapExerciseAlways(idx, name) : root.FitLive.swapExercise(idx, name);
       if (!res || !res.ok) {
         toast(res && res.error === 'has-sets' ? 'אפשר להחליף רק לפני שמתעדים סטים' : 'לא הצלחתי להחליף');
         return;
       }
       closeModal();
-      toast(res.same ? 'זה אותו תרגיל' : 'הוחלף לאימון הזה');
+      toast(res.same ? 'זה אותו תרגיל' : (res.template ? 'הוחלף גם בתוכנית' : 'הוחלף לאימון הזה'));
       return;
     }
     if (action === 'live-skip') { root.FitLive.skipExercise(); render(); return; }
@@ -6466,6 +6577,25 @@
       render();
       return;
     }
+    if (action === 'swap-scope') { ui.swapScope = btn.dataset.scope === 'always' ? 'always' : 'today'; render(); return; }
+    if (action === 'live-set-edit') { openModal('live-set', { ex: Number(btn.dataset.ex), set: Number(btn.dataset.set) }); return; }
+    if (action === 'live-set-save' || action === 'live-set-del') {
+      const p = (ui.modal && ui.modal.props) || {};
+      if (action === 'live-set-del') {
+        const gone = root.FitLive.deleteSet(p.ex, p.set);
+        closeModal();
+        if (gone) toast('הסט נמחק');
+        render();
+        return;
+      }
+      const val = function (id) { const el = document.getElementById(id); return el ? el.value : null; };
+      const row = root.FitLive.editSet(p.ex, p.set, { weight: val('se-weight'), reps: val('se-reps'), secs: val('se-secs') });
+      if (!row) { toast('יש להזין משקל, חזרות או זמן'); return; }
+      closeModal();
+      toast('הסט עודכן');
+      render();
+      return;
+    }
     if (action === 'live-toggle-edit') { ui.liveEdit = !ui.liveEdit; render(); return; }
     if (action === 'live-toggle-list') {
       const sess0 = root.FitLive.getSession();
@@ -6687,6 +6817,59 @@
       if (!rows.length) return;
       const what = rows.length === 1 ? String(rows[0].name || rows[0].label).replace(/\s*·.*$/, '') : rows.length + ' פריטים';
       toastUndo('נוסף ליומן: ' + what, function () { Store.undoFoodLogAdd(rows.map(function (r) { return r.id; })); });
+      return;
+    }
+    if (action === 'home-log-food') {
+      setTab('nutrition');
+      setTimeout(function () { const t = document.getElementById('ql-text'); if (t) { t.scrollIntoView({ block: 'center' }); try { t.focus(); } catch (e) { /* ignore */ } } }, 60);
+      return;
+    }
+    if (action === 'rest-alert') {
+      Store.updateSettings({ restAlert: btn.dataset.mode });
+      if (btn.dataset.mode === 'sound' || btn.dataset.mode === 'both') { if (root.FitLive && root.FitLive.unlockAudio) root.FitLive.unlockAudio(); }
+      haptic(8);
+      render();
+      return;
+    }
+    if (action === 'menu-off' || action === 'menu-on') {
+      Store.updateSettings({ menuOff: action === 'menu-off' });
+      toast(action === 'menu-off' ? 'התפריט הוסתר · אפשר להפעיל שוב בתחתית' : 'התפריט מוצג');
+      render();
+      return;
+    }
+    if (action === 'sm-manage') { ui.smManage = !ui.smManage; render(); return; }
+    if (action === 'sm-log') {
+      const rows = Store.logSavedMeal(btn.dataset.id, btn.dataset.date || ui.nutritionDate || E.todayISO());
+      haptic(14);
+      render();
+      if (rows.length) toastUndo('נוסף ליומן: ' + rows.length + ' פריטים', function () { Store.undoFoodLogAdd(rows.map(function (r) { return r.id; })); });
+      return;
+    }
+    if (action === 'sm-del') {
+      const row = Store.deleteSavedMeal(btn.dataset.id);
+      render();
+      if (row) toastUndo('נמחקה «' + row.name + '»', function () { Store.restoreSavedMeal(row); });
+      return;
+    }
+    if (action === 'sm-save') { openModal('save-meal', { src: btn.dataset.src, date: btn.dataset.date || ui.nutritionDate || E.todayISO() }); return; }
+    if (action === 'sm-save-go') {
+      const p = (ui.modal && ui.modal.props) || {};
+      const items = p.src === 'ql' ? (qlState().items || []).filter(function (it) { return !it.unmatched; }) : (Store.listFoodLog(p.date) || []);
+      const picked = items.filter(function (it, i) { const c = document.querySelector('[data-sm-pick="' + i + '"]'); return !c || c.checked; });
+      const nameEl = document.getElementById('sm-name');
+      const row = Store.saveMeal(nameEl ? nameEl.value : '', picked);
+      if (!row) { toast('בחרו לפחות פריט אחד'); return; }
+      closeModal();
+      toast('נשמרה «' + row.name + '» · לחיצה אחת להוספה');
+      render();
+      return;
+    }
+    if (action === 'copy-yesterday') {
+      const date = btn.dataset.date || ui.nutritionDate || E.todayISO();
+      const rows = Store.copyFoodLog(E.addDays(date, -1), date);
+      haptic(14);
+      render();
+      if (rows.length) toastUndo('הועתקו ' + rows.length + ' פריטים מאתמול', function () { Store.undoFoodLogAdd(rows.map(function (r) { return r.id; })); });
       return;
     }
     if (action === 'ql-recent') {
@@ -7461,6 +7644,8 @@
           if (el) el.textContent = root.FitLive.formatHoldClock ? root.FitLive.formatHoldClock(ev.elapsed || 0) : ev.elapsed;
           const banner = document.getElementById('rest-banner');
           if (banner) banner.classList.toggle('over-target', !!(ev.target && ev.elapsed >= ev.target));
+          const sub = document.getElementById('rest-sub');
+          if (sub && ev.target) sub.textContent = (ev.elapsed >= ev.target ? '✓ הגיע היעד · ' : '') + 'יעד ' + formatSecs(ev.target);
         } else if (ev.type === 'rest-target') {
           toast('הגיע יעד המנוחה');
           const banner = document.getElementById('rest-banner');

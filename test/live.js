@@ -233,7 +233,7 @@ try {
   assert(!Live.isRestRunning(), 'no rest after A3');
   assert(sess.currentEx === 1, 'A3 moves to B, got ' + sess.currentEx);
   Live.logSet(); // B3, rest starts, group done, advance past group to shoulders
-  assert(Live.isRestRunning(), 'rest after final round');
+  assert(!Live.isRestRunning(), 'v68: no auto rest when the superset is done and a new exercise starts');
   assert(sess.currentEx === 2, 'after the last round, move to the next exercise, got ' + sess.currentEx);
   assert(Number(sess.draft.weight) === 20, 'next exercise keeps its own plan, got ' + sess.draft.weight);
 } finally {

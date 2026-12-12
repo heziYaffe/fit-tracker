@@ -1384,6 +1384,57 @@
     commit();
   }
 
+  // v68: «ארוחות קבועות» — saved combos in settings.savedMeals (synced with settings)
+  function mealItem(it) {
+    return {
+      name: it.name || it.label || '', label: it.label || it.name || '',
+      grams: Number(it.grams) || 0,
+      calories: Math.round(Number(it.calories) || 0),
+      protein: Math.round((Number(it.protein) || 0) * 10) / 10,
+      carbs: Math.round((Number(it.carbs) || 0) * 10) / 10,
+      fat: Math.round((Number(it.fat) || 0) * 10) / 10,
+      dbId: it.dbId || '', code: it.code || '', per100: it.per100 || null, source: it.source || ''
+    };
+  }
+  function listSavedMeals() {
+    const list = state.settings && Array.isArray(state.settings.savedMeals) ? state.settings.savedMeals : [];
+    return list.filter(function (m) { return m && m.id && Array.isArray(m.items) && m.items.length; });
+  }
+  function saveMeal(name, items) {
+    const clean = (items || []).filter(function (it) { return it && !it.unmatched; }).map(mealItem);
+    if (!clean.length) return null;
+    const label = String(name || '').trim().slice(0, 40) || clean.map(function (it) { return String(it.label || it.name).replace(/\s*·.*$/, ''); }).slice(0, 2).join(' + ');
+    const row = { id: uid(), name: label, items: clean, at: new Date().toISOString() };
+    const list = listSavedMeals().filter(function (m) { return m.name !== label; });
+    list.unshift(row);
+    updateSettings({ savedMeals: list.slice(0, 30) });
+    return row;
+  }
+  function deleteSavedMeal(id) {
+    const list = listSavedMeals();
+    const row = list.find(function (m) { return m.id === id; });
+    if (!row) return null;
+    updateSettings({ savedMeals: list.filter(function (m) { return m.id !== id; }) });
+    return row;
+  }
+  function restoreSavedMeal(row) {
+    if (!row || !row.id) return;
+    const list = listSavedMeals().filter(function (m) { return m.id !== row.id; });
+    list.unshift(row);
+    updateSettings({ savedMeals: list.slice(0, 30) });
+  }
+  function logSavedMeal(id, date) {
+    const row = listSavedMeals().find(function (m) { return m.id === id; });
+    if (!row) return [];
+    return addFoodLog(date, row.items.map(function (it) { return Object.assign({}, it); }));
+  }
+  // v68: «העתק מאתמול»
+  function copyFoodLog(fromDate, toDate) {
+    const src = listFoodLog(fromDate);
+    if (!src.length) return [];
+    return addFoodLog(toDate, src.map(mealItem));
+  }
+
   function listFoodLog(date) {
     return (state.foodLog || []).filter(function (r) { return r.date === date && !r.deletedAt; })
       .sort(function (a, b) { return String(a.at || '').localeCompare(String(b.at || '')); });
@@ -1945,6 +1996,12 @@
     exitDemoMode: exitDemoMode,
     listTemplates: listTemplates,
     getTemplate: getTemplate,
+    listSavedMeals: listSavedMeals,
+    saveMeal: saveMeal,
+    deleteSavedMeal: deleteSavedMeal,
+    restoreSavedMeal: restoreSavedMeal,
+    logSavedMeal: logSavedMeal,
+    copyFoodLog: copyFoodLog,
     addTemplate: addTemplate,
     updateTemplate: updateTemplate,
     deleteTemplate: deleteTemplate,

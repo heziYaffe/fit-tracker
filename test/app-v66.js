@@ -29,15 +29,15 @@ assert(/note\.title \|\| 'Stride'/.test(notify), 'notification fallback in notif
 assert(/סיכום שבועי · Stride/.test(summary), 'weekly share text');
 assert(/ctx\.fillText\('Stride', w - 80, 110\)/.test(ui), 'share-image watermark');
 assert(/\? 'stride-demo-' : 'stride-backup-'/.test(ui), 'export filenames');
-assert(version.version === '67' && version.cache === 'fit-tracker-v67', 'version.json');
-assert(/const APP_VERSION = '67'/.test(config), 'APP_VERSION');
-assert(/const CACHE = 'fit-tracker-v67'/.test(sw), 'sw cache name keeps the fit-tracker prefix');
+assert(version.version === '68' && version.cache === 'fit-tracker-v68', 'version.json');
+assert(/const APP_VERSION = '68'/.test(config), 'APP_VERSION');
+assert(/const CACHE = 'fit-tracker-v68'/.test(sw), 'sw cache name keeps the fit-tracker prefix');
 
 // leftovers that must NOT change
 assert(/const STORAGE_KEY = 'hazi-fit-v1'/.test(config), 'storage key unchanged');
 assert(/app: 'fit-tracker'/.test(store), 'backup format id unchanged (import of old files)');
 assert(/indexOf\('fit-tracker'\) === 0/.test(app), 'cache-clear still matches fit-tracker-*');
-assert(/FitTracker\/67 \(github heziYaffe\)/.test(food), 'Open Food Facts UA keeps FitTracker, version bumped');
+assert(/FitTracker\/68 \(github heziYaffe\)/.test(food), 'Open Food Facts UA keeps FitTracker, version bumped');
 assert(/heziyaffe\.github\.io\/fit-tracker/.test(ui) && /heziyaffe\.github\.io\/fit-tracker/.test(summary), 'public URL unchanged');
 
 console.log('app-v66: ' + n + ' checks passed');
